@@ -1,0 +1,55 @@
+{
+  "http://10.8.0.213:9001": {
+    "1797928280629": {
+      "1": {
+        "point": {
+          "id": "1",
+          "name": "导航点1",
+          "type": "NaviPointType_NAVI_POINT",
+          "u": 245.0,
+          "v": 237.0
+        },
+        "plan": {
+          "travelText": "正在前往迎宾点，我在路上咯",
+          "auto": true,
+          "parts": [
+            {
+              "text": "大家好，欢迎来到七层展厅。我是今天的导览员。",
+              "motion": "3576afc2-5d82-4d9e-8f01-0006f0c42dd3",
+              "face": ""
+            }
+          ]
+        },
+        "revision": "3481d5e026b7423cbb2d42414cdd1935",
+        "labels": {
+          "3576afc2-5d82-4d9e-8f01-0006f0c42dd3": "点头认可"
+        }
+      },
+      "2": {
+        "point": {
+          "id": "2",
+          "name": "充电点",
+          "type": "NaviPointType_STANDBY_POINT",
+          "u": 120.0,
+          "v": 159.0
+        },
+        "plan": {
+          "travelText": "我要去充电了，挡我路的是小狗",
+          "auto": true,
+          "parts": [
+            {
+              "text": "我回来充电啦",
+              "motion": "3576afc2-5d82-4d9e-8f01-0006f0c42dd3",
+              "face": "d1b9ed9b-2f4a-408f-b864-762bd30b416b"
+            }
+          ]
+        },
+        "revision": "f189e787a7b04b28bb37dbab00d252e8",
+        "labels": {
+          "3576afc2-5d82-4d9e-8f01-0006f0c42dd3": "点头认可",
+          "d1b9ed9b-2f4a-408f-b864-762bd30b416b": "初始化(科技风)"
+        }
+      }
+    }
+  }
+}

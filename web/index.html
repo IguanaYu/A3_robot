@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef2ee">
+  <title>A3U 导览工作台</title>
+  <link rel="stylesheet" href="/web/style.css?v=guide3">
+  <link rel="stylesheet" href="/web/guide.css?v=voice2">
+  <link rel="stylesheet" href="/web/tour.css?v=1">
+  <script src="/web/map.js?v=tour1" defer></script>
+  <script src="/web/guide.js?v=tour1" defer></script>
+  <script src="/web/tour.js?v=1" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="page-header">
+      <div class="brand">
+        <div class="monogram" aria-hidden="true">A3</div>
+        <div>
+          <h1>A3U 导览工作台</h1>
+        </div>
+      </div>
+      <nav class="tour-tabs" aria-label="工作区">
+        <button data-tour="map" aria-pressed="true">地图与操控</button>
+        <button data-tour="compose">节目编排</button>
+        <button data-tour="manage">节目管理与播放</button>
+      </nav>
+      <div class="toolbar-actions voice-controls">
+        <span id="connection" class="connection" role="status" title="RobotDevHelper 连接状态">地图未连接</span>
+        <button class="link" id="sdk-toggle" type="button" disabled>连接灵心</button>
+        <button class="button" id="voice-toggle" type="button" aria-pressed="false" disabled>开启语音带路</button>
+      </div>
+    </header>
+
+    <main>
+      <form id="device" class="toolbar">
+        <div class="device-address">
+          <label for="address">RobotDevHelper 地址</label>
+          <input id="address" name="address" type="text" value="10.8.0.213:9001"
+                 autocomplete="off" spellcheck="false" required>
+        </div>
+        <div class="toolbar-actions">
+          <button id="sample" type="button" class="button">加载历史样例</button>
+          <button id="check" type="button" class="button">测试连接</button>
+          <button id="read" type="submit" class="button primary">读取当前地图</button>
+        </div>
+      </form>
+      <p id="error" class="message error" role="alert" hidden></p>
+      <section id="voice-panel" class="voice-panel" aria-label="灵心问答与语音带路" hidden>
+        <strong id="voice-state" role="status"></strong>
+        <button type="button" id="chat-toggle" class="link" aria-pressed="false" hidden>开启 DeepSeek 问答</button>
+        <span id="voice-heard"></span>
+        <span id="voice-reply"></span>
+        <span id="chat-error" role="status" class="warn"></span>
+      </section>
+      <section id="live-guide" class="panel live-guide" hidden aria-label="讲解任务">
+        <div>
+          <strong id="guide-state" role="status"></strong>
+          <p id="channel-state"></p>
+        </div>
+        <div class="toolbar-actions">
+          <button class="button stop" id="guide-stop">停止讲解</button>
+        </div>
+      </section>
+
+      <section id="tour-banner" class="panel" aria-live="polite" hidden></section>
+      <section id="tour-heading" hidden>
+        <div class="tour-row">
+          <button class="button" data-tour="library">节目库</button>
+          <input id="program-name" aria-label="节目名称" placeholder="输入节目名称" maxlength="80" hidden>
+          <h2 id="program-title"></h2>
+        </div>
+        <div id="tour-actions" class="tour-row"></div>
+      </section>
+      <div id="tour-feedback" role="status" hidden></div>
+      <section id="tour-library" hidden></section>
+      <div class="workspace" id="workspace">
+        <section class="map-panel panel" aria-label="地图预览">
+          <header class="panel-header">
+            <h2 id="map-name">正在加载地图…</h2>
+            <div class="panel-actions">
+              <div id="tour-map-actions" class="tour-row"></div>
+              <span id="source" class="source" hidden></span>
+              <button id="read-pose" type="button" class="button" hidden>立即刷新位置</button>
+            </div>
+          </header>
+          <div id="viewport" class="viewport" tabindex="0" aria-label="地图画布，可拖动，使用加号和减号键缩放" aria-keyshortcuts="+ - 0">
+            <p id="placeholder" class="placeholder" hidden></p>
+            <div id="map-layer" class="map-layer" hidden>
+              <img id="map-image" alt="机器人二维底图" draggable="false">
+              <svg id="tour-route" aria-hidden="true"></svg>
+              <div id="markers" class="markers"></div>
+              <div id="robot-pose" class="robot-pose" role="img" aria-label="机器人位置与朝向" hidden></div>
+            </div>
+            <div id="map-controls" class="map-controls" hidden>
+              <button id="zoom-out" type="button" aria-label="缩小" title="缩小">−</button>
+              <output id="scale">100%</output>
+              <button id="zoom-in" type="button" aria-label="放大" title="放大">+</button>
+              <button id="fit" class="fit" type="button" aria-label="适应视图" title="适应视图">复位</button>
+            </div>
+          </div>
+          <div id="tour-legend" hidden></div>
+          <header class="panel-header roster-header">
+            <h2 id="points-heading">地图点位</h2>
+            <span id="point-count" class="count">0</span>
+          </header>
+          <p id="points-status" class="points-status" role="status" hidden></p>
+          <ul id="point-list" class="point-list"></ul>
+        </section>
+
+        <aside id="tour-side" class="panel" hidden></aside>
+        <aside id="point-panel" class="panel points-panel" aria-label="点位讲解和导航">
+          <header class="panel-header">
+            <h2 id="guide-name">选择地图点位</h2>
+            <button class="link" id="refresh-assets" hidden>刷新资源</button>
+          </header>
+          <div id="station-controls" hidden></div>
+          <div id="guide-empty" class="guide-body">读取当前地图后，选择点位配置讲解。</div>
+          <section class="guide-body" id="editor" hidden>
+            <div class="stages" role="group" aria-label="讲解时机">
+              <button id="travel-tab">前往途中</button>
+              <button id="arrival-tab">到点后</button>
+            </div>
+            <div id="part-tabs" class="toolbar-actions"></div>
+            <label class="field-title speech" for="speech"><span id="speech-label">语音播报</span><small id="estimate"></small></label>
+            <textarea id="speech" rows="4" placeholder="输入讲解词，留空跳过语音"></textarea>
+            <div id="arrival-fields">
+              <div class="media-fields">
+                <label><span class="field-title motion">动作</span><select id="motion"></select></label>
+                <label><span class="field-title face">面屏表情</span><select id="face"></select></label>
+              </div>
+              <p id="assets" class="hint warn" role="alert" hidden></p>
+              <div id="tracks"></div>
+              <div class="guide-row">
+                <div><button class="link" id="earlier">前移</button><button class="link" id="later">后移</button></div>
+                <button class="link danger" id="remove-part">删除本段</button>
+              </div>
+            </div>
+            <p id="draft-state" class="hint warn" role="status" hidden></p>
+          </section>
+          <div id="point-actions">
+            <div id="guide-actions" class="guide-actions" hidden>
+              <button class="button" id="try-part">原地试播本段</button>
+              <button class="button" id="try-station">试播本站</button>
+              <button class="button" id="save-guide">保存此点</button>
+            </div>
+            <section id="navigation-panel" class="navigation-panel" aria-label="单点导航" hidden>
+              <p id="nav-target" class="nav-target" hidden></p>
+              <button id="nav-start" type="button" class="button primary">前往所选点</button>
+              <button id="nav-cancel" type="button" class="button stop" hidden>取消导航</button>
+              <button id="nav-review" type="button" class="button" hidden>核对任务状态</button>
+              <p id="nav-status" class="nav-status" role="status" hidden></p>
+            </section>
+          </div>
+        </aside>
+      </div>
+      <section id="tour-transport" class="panel" hidden></section>
+    </main>
+  </div>
+</body>
+</html>

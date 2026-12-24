@@ -1,0 +1,7 @@
+voice.local.json
+__pycache__/
+.venv/
+
+*.tmp
+tour-progress.json
+navigation-task.json

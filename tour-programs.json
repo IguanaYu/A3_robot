@@ -1,0 +1,73 @@
+{
+  "http://10.8.0.213:9001": {
+    "1797928280629": {
+      "c51ff12630424532a9ddce0437bc6ec1": {
+        "id": "c51ff12630424532a9ddce0437bc6ec1",
+        "revision": "a17dc4fbc6104088b75a6e7e65450fa1",
+        "name": "讲解1",
+        "stops": [
+          {
+            "point": {
+              "id": "1",
+              "name": "导航点1",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 245.0,
+              "v": 237.0
+            },
+            "plan": {
+              "travelText": "正在前往迎宾点，节目马上开始",
+              "parts": [
+                {
+                  "text": "大家好，欢迎来到七层展厅。我是今天的导览员。",
+                  "motion": "3576afc2-5d82-4d9e-8f01-0006f0c42dd3",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "text": "大家和我一起来机器人实训室吧",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "3576afc2-5d82-4d9e-8f01-0006f0c42dd3": "点头认可"
+            }
+          },
+          {
+            "point": {
+              "id": "2",
+              "name": "充电点",
+              "type": "NaviPointType_STANDBY_POINT",
+              "u": 120.0,
+              "v": 159.0
+            },
+            "plan": {
+              "travelText": "在我们眼前的，就是机器人实训室",
+              "parts": [
+                {
+                  "text": "跟我一起来看看机器人实训室吧",
+                  "motion": "3576afc2-5d82-4d9e-8f01-0006f0c42dd3",
+                  "face": "d1b9ed9b-2f4a-408f-b864-762bd30b416b",
+                  "cues": []
+                },
+                {
+                  "text": "我们一起来学习灵犀x2的拼装吧",
+                  "motion": "2493ed4e-1065-4b0d-a1ab-6f11716d41b0",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "3576afc2-5d82-4d9e-8f01-0006f0c42dd3": "点头认可",
+              "d1b9ed9b-2f4a-408f-b864-762bd30b416b": "初始化(科技风)",
+              "2493ed4e-1065-4b0d-a1ab-6f11716d41b0": "双手讲解1"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

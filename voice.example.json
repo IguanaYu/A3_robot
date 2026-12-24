@@ -1,0 +1,10 @@
+{
+  "robot_address": "10.8.0.213:9001",
+  "app_id": "",
+  "app_key": "",
+  "app_secret": "",
+  "deepseek": {
+    "api_key": "",
+    "model": "deepseek-flash"
+  }
+}

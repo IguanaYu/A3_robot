@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- 离线设计稿。通过 ?variant=A/B/C 对比在地图、总表或分段脚本里配置同一组点位。 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>点位讲解 · A3U 地图工作台 · 离线原型</title>
+  <link rel="stylesheet" href="../web/style.css">
+  <link rel="stylesheet" href="prototype.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="page-header">
+      <div class="brand">
+        <div class="monogram" aria-hidden="true">A3</div>
+        <div>
+          <p class="project">七层展厅导览 / A3U 地图工作台</p>
+          <h1>点位讲解</h1>
+        </div>
+      </div>
+      <div class="demo-note">离线原型 · 仅模拟播放<br>刷新后恢复示例</div>
+    </header>
+    <main id="workspace"></main>
+    <div role="status" id="notice" hidden></div>
+  </div>
+  <nav class="switcher" aria-label="切换设计方案">
+    <button data-op="previous" aria-label="上一方案">←</button>
+    <span id="variant" aria-live="polite"></span>
+    <button data-op="next" aria-label="下一方案">→</button>
+  </nav>
+  <dialog id="player" aria-labelledby="play-title">
+    <div class="line">
+      <div>
+        <p class="subheading" id="play-mode"></p>
+        <h2 id="play-title"></h2>
+      </div>
+      <button class="plain" data-op="close" aria-label="关闭预演">关闭</button>
+    </div>
+    <div id="play-body"></div>
+    <div class="dialog-actions" id="play-actions"></div>
+  </dialog>
+</body>
+</html>

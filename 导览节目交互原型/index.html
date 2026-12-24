@@ -1,0 +1,564 @@
+<!doctype html>
+<!-- 离线交互原型。?variant=A/B/C 对比地图主导的分栏、站序轨和全图浮窗，共用同一个演示进度。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>A3U 导览工作台 · 离线交互原型</title>
+<style>
+:root{--bg:#eff3f1;--ink:#192e27;--text:#41574f;--dim:#64766e;--line:#dbe5df;--tint:#e6f5ed;--green:#096247;--dark:#104b38;--blue:#225cb8;--orange:#965310;--sand:#fff4e3;--white:#fff;--pad:clamp(16px,2.8vw,50px)}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}button{border:0;cursor:pointer;background:none;display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;gap:6px;white-space:nowrap;font-weight:600;color:var(--text);padding:8px 11px;border-radius:8px;transition:background .15s}
+button:hover:enabled{background:#edf3f0;color:#063e2c}button:disabled{cursor:default;opacity:.37}button:focus-visible,select:focus,input:focus,textarea:focus{outline:3px solid #67b391;outline-offset:2px}button svg, .icon{width:17px;height:17px;flex:none}
+h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:-.4px;line-height:1.4}h2{font-size:20px}h3{font-size:16px}small,.small,.muted{color:var(--dim);font-size:13px;font-weight:400}.tiny{font-size:12px}.strong{font-weight:650}.green{color:var(--green)}.danger{color:#a13e2b}.warn{color:var(--orange)}
+.row,.spread,.tools,.brand,.tabs,.status,.top,.mhead,.legend,.transport,.bar,.pinTitle{display:flex;align-items:center;gap:10px}.spread,.top,.mhead,.transport,.bar{justify-content:space-between}.tools{gap:6px;flex-wrap:wrap}.wrap{flex-wrap:wrap}.spacer{flex:1}.line{width:1px;height:24px;background:var(--line);margin-inline:5px}
+.btn,.primary,.light,.soft,.red,.blue{border:1px solid #cedbd4;background:#fff;padding:9px 14px;min-height:39px}.primary{background:var(--green);border-color:var(--green);color:white}.primary:hover:enabled{background:#084b38;color:#fff}.light{background:var(--tint);border-color:#c2e1d2;color:var(--green)}.soft{border-color:transparent;background:#f3f6f4}.red{background:#fff9f8;border-color:#eddbd7;color:#983722}.red:hover:enabled{background:#ffefeb;color:#903221}.blue{background:var(--blue);color:white;border-color:var(--blue)}.blue:hover:enabled{color:white;background:#11448a}.mini{padding:6px 9px;font-size:13px;min-height:32px}.blank{padding:6px 0;color:var(--green);font-size:13px}.wide{width:100%}
+header{background:#fff;border-bottom:1px solid var(--line)}.container{width:min(1550px,100%);margin:auto;padding-inline:var(--pad)}
+.top{height:68px;gap:24px}.brand{font-weight:700;font-size:18px;white-space:nowrap;letter-spacing:-.25px}.brand b{color:white;background:var(--dark);letter-spacing:-.5px;padding:7px 9px;border-radius:10px;font-size:17px}
+.tabs{height:100%;gap:clamp(8px,2.2vw,42px)}.tabs button{height:100%;border-radius:0;padding-inline:4px;position:relative;color:var(--dim);font-size:15px}.tabs button.on{color:var(--green)}.tabs .on:after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--green)}
+.tag{display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:4px 9px;background:#edf2f0;color:var(--text);font-size:12px;font-weight:600;white-space:nowrap}.tag.amber{color:#84440c;background:var(--sand)}.tag.running{color:var(--green);background:var(--tint)}.tag.focusing{background:#e9f1ff;color:var(--blue)}
+.off{background:var(--sand);color:var(--orange);white-space:nowrap}.disc{width:7px;height:7px;background:currentColor;border-radius:100%}
+main{padding-bottom:76px}.bar{min-height:88px;padding-block:15px;gap:18px;flex-wrap:wrap}.bar h1{overflow-wrap:anywhere}.bar .heading{flex-wrap:wrap;gap:10px}.main-progress{display:grid;gap:6px;width:clamp(200px,23vw,350px)}.meter{display:flex;gap:5px}.meter span{flex:1;height:6px;border-radius:4px;background:#d6dfda}.meter .done{background:#6bb996}.meter .now{background:var(--green)}.meter .skipped{background:repeating-linear-gradient(135deg,#bcb3a8 0 2px,#e8e2db 2px 5px)}
+.panel{border:1px solid var(--line);background:white;border-radius:15px;min-width:0;overflow:hidden;box-shadow:0 2px 4px #2a503705}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(388px,1fr);gap:16px;align-items:stretch}
+.map{display:flex;flex-direction:column;position:relative;min-width:0}.mhead{padding:12px 18px;min-height:55px;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:6px}.mhead .tools{gap:2px}.mhead h3{white-space:nowrap}
+.viewport{position:relative;isolation:isolate;overflow:hidden;flex:1;min-height:clamp(330px,calc(100dvh - 465px),590px);background-color:#f7faf8;background-image:radial-gradient(#c7d7cd .7px,transparent .8px);background-size:17px 17px;touch-action:none;cursor:grab}.viewport:active{cursor:grabbing}
+.world{position:absolute;inset:0;transform-origin:center}.base{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);height:min(94%, 61cqw);aspect-ratio:581/394}
+.viewport{container-type:inline-size}.base>img,.route{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.base>img{mix-blend-mode:multiply;opacity:.92}.route{overflow:visible}
+.pin{padding:0;position:absolute;transform:translate(-50%,-50%);overflow:visible;border-radius:50%;background:white;z-index:2;box-shadow:0 2px 5px #12322221}.pin:hover:enabled{z-index:6}
+.badge{display:grid;place-items:center;min-width:35px;height:35px;padding:0 6px;border-radius:50px;border:2px solid #698179;color:#38524a;background:#fff;font:700 15px/1 "Segoe UI",sans-serif}
+.pin.done .badge{background:#d4f1e2;color:#155f44;border-color:#4b9777}.pin.now .badge{background:var(--green);border-color:white;color:white;box-shadow:0 0 0 3px var(--green),0 0 0 10px #0c855324}.pin.skipped .badge{border:2px dashed #a59684;color:#937f69;background:#faf8f5}.pin.extra .badge{min-width:24px;width:24px;height:24px;background:#fff;border:2px dotted #80958a;padding:0;font-size:14px}
+.pin.picked:not(.now) .badge,.pin:hover:enabled .badge{border-color:#fff;color:white;background:var(--blue);box-shadow:0 0 0 2px var(--blue),0 0 0 8px #3976df21}.pin.now.picked .badge{outline:3px solid #2b65bf;outline-offset:5px}
+.caption{font-size:13px;font-weight:650;position:absolute;background:#fffe;border:1px solid #d5e1dc;padding:4px 8px;border-radius:7px;left:calc(100% + 12px);color:var(--ink);box-shadow:0 1px 4px #213f280a;line-height:1.5}.caption small{display:block;font-size:11px;color:inherit;font-weight:500}.down .caption,.up .caption{left:50%;transform:translateX(-50%);top:calc(100% + 14px)}.up .caption{bottom:calc(100% + 14px);top:auto}
+.pin.now .caption{background:var(--green);color:white;border-color:var(--green)}.pin.picked:not(.now) .caption{background:var(--blue);color:white;border-color:var(--blue)}.pin.extra .caption{color:var(--dim);font-weight:500}.pin .robot{position:absolute;left:-28px;top:8px;color:#1262cc;width:21px;height:21px;filter:drop-shadow(0 1px 1px white)}
+.mapnote{position:absolute;right:16px;top:15px;pointer-events:none;display:grid;justify-items:end;gap:3px;color:var(--dim);font-size:12px}.mapnote b{color:var(--text);font-size:13px}
+.zoom{position:absolute;bottom:13px;right:14px;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 2px 5px #23403308;display:flex;align-items:center}.zoom button{padding:9px}.zoom .line{height:17px;margin:0}
+.legend{padding:13px 18px;gap:8px 17px;flex-wrap:wrap;font-size:12px;color:var(--text);border-top:1px solid var(--line)}
+.legend span{display:flex;align-items:center;gap:5px}.dot{display:inline-block;height:11px;width:11px;border-radius:50%;border:2px solid #82958a;background:white}.dot.now{background:var(--green);border-color:var(--green)}.dot.done{background:#cbecdb;border-color:#51997b}.dot.picked{background:var(--blue);border-color:var(--blue)}.dot.skipped{border-style:dashed;border-color:#ad9478}.dash{width:25px;border-top:2px dashed #788d81}
+.side{display:flex;flex-direction:column;min-height:0}.sidehead{padding:19px 21px 15px;border-bottom:1px solid var(--line)}.sidehead h2{margin-top:8px;font-size:22px}.sidebody{padding:16px 21px;flex:auto}.sidefoot{padding:13px 21px;border-top:1px solid var(--line)}.stage{display:flex;align-items:center;gap:9px;font-weight:600;font-size:13px;margin-top:15px;color:var(--dim)}.stage .row{gap:5px}.stage .progressline{height:1px;flex:1;background:#d6e2db}.stage .act{color:var(--green);font-weight:700}.stage .step{border-radius:50%;width:19px;height:19px;background:#e9efeb;font-size:12px;display:grid;place-items:center}.act .step{background:var(--green);color:white}.stage .ok{color:#54856e}
+.partlist{display:grid;gap:6px;margin:9px 0 0}.part{display:flex;align-items:flex-start;justify-content:flex-start;gap:10px;padding:10px;width:100%;text-align:left;white-space:normal;background:#f6f8f7;color:var(--text);border:1px solid transparent;font-weight:400;line-height:1.7;overflow-wrap:anywhere}
+.part .num{font-size:12px;min-width:19px;padding-top:1px;font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums}.part.active,.part.active:hover:enabled{background:#e6f5ec;border-color:#add6c3;color:#124e38;font-weight:550}.active .num{color:var(--green)}.part.past{color:#627c70;background:white}.part .parttext{display:block;flex:auto}.part small{display:block;margin-top:5px;font-size:12px;color:var(--green)}
+.partnav{margin-top:12px;display:flex;gap:6px}.partnav button{flex:auto}.partnav .mini{padding:6px}.lead{font-size:16px;line-height:1.8;overflow-wrap:anywhere}.kicker{font-size:13px;font-weight:650;color:var(--text)}.note{border:1px solid #cddfef;border-radius:9px;background:#f3f8ff;color:#234974;padding:11px 13px;font-size:13px;line-height:1.7}.note.warm{background:var(--sand);border-color:#f3debf;color:#78491c}.gap{display:grid;gap:12px}.pick{justify-content:flex-start;text-align:left;gap:11px;white-space:normal;padding:13px 14px}.pick>span{flex:1}.pick small{display:block;font-size:12px;margin-top:3px}.pick.primary small{color:#ddf6e9}.pick>svg{width:21px;height:21px}.pick .label{font-size:15px;font-weight:650}
+.transport{padding:15px 20px;margin-top:14px;gap:14px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}.transport h3{font-size:15px}.transport .right{justify-content:end}.play{min-width:142px;font-size:16px;min-height:48px}.control{display:flex;align-items:center;justify-content:center;gap:10px}.ticker{width:100%;height:4px;overflow:hidden;border-radius:3px;background:#d3e4db;margin-top:10px}.ticker i{display:block;width:0;height:100%;background:#239466;transition:width .18s linear}
+.tabgroup{display:flex;gap:3px;background:#edf2ef;padding:4px;border-radius:9px}.tabgroup button{flex:1;min-height:32px;padding:5px 10px;font-size:13px}.tabgroup .on{background:#fff;color:var(--green);box-shadow:0 1px 4px #18392418}
+input,select,textarea{background:#fff;padding:8px 10px;border:1px solid #cfdcd4;border-radius:8px;min-width:0;max-width:100%}textarea{width:100%;resize:vertical;min-height:85px;line-height:1.65;display:block}.field{display:grid;gap:6px;font-size:13px;color:var(--text);font-weight:600}.field textarea,.field select{font-weight:400;font-size:14px;color:var(--ink)}.field select{width:100%}.twocol{display:grid;gap:11px;grid-template-columns:repeat(2,minmax(0,1fr))}.name{font-weight:650;font-size:20px;width:min(350px,100%);padding-block:6px}
+.libgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.program .thumb{height:170px;border-bottom:1px solid var(--line);background:#f8faf9;display:flex;align-items:center;justify-content:center;position:relative}.thumb svg{height:96%;width:100%}.thumb .tag{position:absolute;right:14px;top:14px}.program .sidebody{padding:18px}.program h2{overflow-wrap:anywhere;font-size:19px}.libbar{padding:18px 22px;margin-bottom:17px}.program .sidefoot{padding:12px 16px}
+#variants{position:fixed;bottom:13px;left:50%;transform:translateX(-50%);border-radius:32px;background:#192f29;color:white;display:flex;align-items:center;gap:6px;padding:4px;box-shadow:0 4px 15px #142e2933;z-index:20;font-size:13px}#variants span{min-width:137px;text-align:center}#variants button{color:white;border-radius:25px;padding:8px 12px}#variants button:hover{background:#ffffff28}
+#toast{position:fixed;bottom:74px;left:50%;transform:translateX(-50%);background:#172b25;padding:12px 20px;border-radius:9px;color:white;z-index:21;max-width:90vw;width:max-content;box-shadow:0 3px 20px #272e2022}
+dialog{border:1px solid var(--line);border-radius:15px;width:min(440px,92vw);color:inherit;padding:23px;box-shadow:0 16px 45px #0925142b}dialog::backdrop{background:#0c271e59}dialog p{margin:12px 0 20px;color:var(--text);line-height:1.8}dialog .tools{justify-content:end}
+
+.rail{display:flex;gap:6px;align-items:center;padding:9px;overflow:auto;border-top:1px solid var(--line);background:#fff}.rail button{flex:auto;border:1px solid var(--line);padding:6px 11px;font-size:13px}.rail .on{background:var(--tint);color:var(--green);border-color:#9ac5ad}.rail .picked{color:var(--blue);border-color:#a2bde8;background:#eff6ff}
+.B .viewport{min-height:clamp(300px,39vh,540px)}.B .side{margin-top:12px}.B .sidehead{border-bottom:0}.B .legend{display:none}
+.C .float{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(365px,33%);padding:16px;gap:10px;min-height:clamp(520px,calc(100dvh - 340px),860px)}
+.C .float>.map{position:absolute;inset:0}.C .viewport{margin:0}.C .base{left:32%;height:min(89%,37cqw)}.C .side{position:relative;grid-column:2;align-self:start;margin-top:50px;box-shadow:0 8px 35px #122e2118}.C .zoom{right:auto;left:14px}.C .mapnote{right:39%}.C .legend{padding-right:36%}
+@media(min-width:981px){
+.B .side{display:grid;grid-template-columns:minmax(240px,25%) 1fr minmax(165px,21%);align-items:center}.B .side>*{border:0;padding:15px 17px}.B .sidebody{border-inline:1px solid var(--line)}.B .sidefoot .spread{flex-wrap:wrap}.B .partlist{grid-template-columns:repeat(3,1fr)}.B .part{font-size:13px;padding:8px}.B .partnav{margin-top:5px}.B .sidebody>.choices{grid-template-columns:1fr 1fr 1fr;gap:7px}.B .pick{padding:10px}.B .pick svg{display:none}.B .choices .note{grid-column:1/-1}.B .sidehead h2{font-size:19px}
+}
+@media(max-height:820px) and (min-width:981px){
+.top{height:58px}.bar{min-height:72px;padding-block:11px}.sidehead{padding:14px 18px 11px}.sidebody{padding:12px 18px}.sidefoot{padding:10px 18px}.sidehead h2{font-size:20px;margin-top:5px}.stage{margin-top:9px}.part{line-height:1.55;padding:8px}.partnav{margin-top:8px}.partlist{gap:4px}.transport{padding:10px 15px;margin-top:11px}.transport .play{min-height:42px}.legend{padding-block:11px}.mhead{min-height:49px;padding-block:8px}.viewport{min-height:clamp(298px,calc(100dvh - 380px),425px)}.C .float{min-height:465px}.C .side{margin-top:43px}.C .legend{padding-right:36%}
+}
+@media(max-width:1160px){
+:root{--pad:18px}.top{gap:14px}.tabs{gap:13px}.reset span{display:none}.grid{grid-template-columns:minmax(0,1fr) minmax(355px,40%);gap:12px}.caption{font-size:12px;padding:3px 6px}.caption small{font-size:10px}.mhead,.legend{padding-inline:13px}.legend{gap:6px 10px}.C .float{padding:12px}.C .legend{padding-right:39%}.C .mapnote{display:none}.transport{grid-template-columns:minmax(0,1fr) auto auto}.control{gap:5px}.mini{padding-inline:7px}.libgrid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:980px){
+.grid,.C .float{display:flex;flex-direction:column;gap:12px;padding:0;min-height:0}.C .float>.map{position:relative}.C .side{width:100%;margin:0}.C .legend{padding-right:15px}.C .base{left:50%;height:min(91%,60cqw)}.C .zoom{left:auto;right:9px}.C .legend,.C .mhead{display:none}.viewport,.B .viewport{min-height:clamp(335px,44vh,520px)}.transport{display:flex;flex-wrap:wrap;gap:10px}.transport .status{order:-1}.control{order:2;flex-basis:100%}.top{height:auto;flex-wrap:wrap;gap:6px;padding-top:9px}.tabs{order:3;width:100%;justify-content:space-between;height:44px}.tabs button{font-size:14px}.bar{gap:10px;min-height:72px}.main-progress{width:100%}.sidebody,.sidehead,.sidefoot{padding:14px 16px}.main-progress .meter span{height:4px}.top .brand{font-size:16px}.brand b{font-size:14px}.live-layout{display:flex;flex-direction:column}.live-layout .transport{order:-1;margin:0 0 12px}.live-layout .map{order:-2}.live-layout .transport .control{order:0;flex:auto}.transport .control .btn{padding-inline:9px}.C .float{display:flex}
+}
+@media(max-width:650px){
+:root{--pad:10px}body{font-size:13px}.top .tools{gap:2px}.tabs{gap:1px}.tabs button{font-size:13px;gap:4px}.tabs svg{width:15px}.brand{gap:7px}.bar .heading{gap:5px}.bar h1{font-size:18px}.bar{padding-block:11px}.main-progress{gap:4px}.btn,.primary,.light,.soft,.red{padding:8px 10px}.mini{font-size:12px;min-height:30px;padding:5px 7px}.libgrid{grid-template-columns:1fr}.libbar{flex-wrap:wrap}.mhead .small,.mapnote,.caption small{display:none}.caption{font-size:11px;line-height:1.4;padding:3px 5px}.caption .long{display:none}.badge{min-width:26px;height:26px;font-size:12px;padding:0 4px}.pin.extra .badge{height:20px;min-width:20px;width:20px}.pin .robot{top:5px;width:16px;height:16px;left:-20px}.pin.down .caption{top:calc(100% + 7px)}.pin.up .caption{bottom:calc(100% + 7px)}
+.viewport,.B .viewport,.C .viewport{min-height:clamp(265px,70vw,395px)}.base,.C .base{height:64cqw}.legend{font-size:11px;gap:6px 9px;padding:9px 10px}.legend .detail{display:none}.zoom{bottom:6px;right:6px}.zoom button{padding:7px}.zoom button svg{height:14px;width:14px}.transport{padding:10px;gap:7px}.transport .status{flex:1}.transport h3{font-size:14px}.transport small{font-size:11px}.transport .right{gap:2px}.transport .right .mini{font-size:12px}.control .play{min-width:114px;font-size:14px;min-height:39px}.live-layout .transport .control{order:2;flex-basis:100%}.control>*{flex:auto}.part{font-size:14px}.sidehead h2{font-size:19px}.sidebody,.sidehead,.sidefoot{padding:12px}.stage{margin-top:10px}.gap{gap:9px}.row{gap:6px}.bar .heading .line{display:none}.mhead{min-height:44px;padding:7px 10px}.sidefoot .spread{flex-wrap:wrap}.name{font-size:17px;width:100%}.reset{padding:6px}.off{font-size:11px}.container .bar>.tools{gap:5px}#variants{bottom:8px}.C .zoom{bottom:7px}.B .rail{padding:7px}
+}
+body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+header{flex:none}main.container{min-height:0;overflow:auto;flex:1;padding-bottom:10px}
+#variants{position:relative;left:auto;bottom:auto;margin:8px auto 11px;transform:none;flex:none}
+.world,.thumb svg{mix-blend-mode:multiply}.name{width:clamp(220px,23vw,350px)}.heading:has(.name){flex:1}
+.pin .caption .keep{display:block;color:#8e4a08;font-size:11px}
+.pin.held:not(.picked) .caption{border:1px solid #e6bc80;color:#82450e;background:#fff4df}
+.pin.held:not(.picked) .badge{color:#894606;border-color:#d0974b;background:#fff2dc}
+.pin.held.picked .caption .keep,.pin.held.now .caption .keep{color:white}
+#vehicle{pointer-events:none;position:absolute;transform:translate(-50%,-50%);z-index:5;width:23px;height:23px;filter:drop-shadow(0 2px 2px #183c7545)}
+.pin.done .badge{background:#c4ebd9}
+.mapnote{max-width:46%}.step{font-style:normal}
+@media(max-width:980px){
+ .C .mhead{display:flex}.live-layout>.grid,.live-layout>.float{display:contents}.live-layout .transport{margin:10px 0}
+ .live-layout .map{order:-3}.B .side{margin-top:0}
+ .caption .keep{display:block!important}.C .legend{display:flex}
+}
+@media(max-width:650px){
+ .heading:has(.name){flex-basis:100%}.name{width:52%}.heading .name+.muted{display:none}
+ #vehicle{width:17px;height:17px}.pin.held.down .caption{top:calc(100% + 3px)}
+ .pin.held .caption .keep{font-size:10px}.pin.held.down .caption .keep{display:inline!important;margin-left:3px}
+ .pin.held.down .caption{white-space:nowrap}.pin.down.held .caption{transform:translateX(-35%)}
+ .top .tabs button{font-size:12px}
+}
+@media(min-width:981px){
+ .transport{position:sticky;bottom:0;z-index:9;box-shadow:0 -3px 15px #203b2a09}
+ .B .pin:is([data-do="pin:0"],[data-do="pin:1"],[data-do="pin:2"],[data-do="pin:6"]) .caption{right:calc(100% + 37px);left:auto;top:auto;bottom:auto;transform:none}
+ .B .side{scroll-margin-bottom:92px}.B .sidebody{align-self:stretch}
+ .B .pin .badge{height:30px;min-width:30px;font-size:14px}
+ .B .pin.extra .badge{min-width:22px;height:22px}
+ .B .viewport{min-height:clamp(292px,37vh,480px)}
+ .B .mapnote{right:25px}
+ .B .viewport .base{height:min(96%,60cqw)}
+ .B .map:after{content:"";display:none}
+ .B .side .pick{flex-wrap:wrap}
+ .C .float .side{margin-top:49px}
+ .pin[data-do="pin:2"].held:not(.picked) .caption .keep{display:inline;margin-left:4px}
+ .A .pin[data-do="pin:1"] .caption,.C .pin[data-do="pin:1"] .caption{margin-top:-8px}
+}
+@media(min-width:981px) and (max-height:750px){
+ .A .viewport{min-height:326px}.bar{min-height:65px;padding-block:8px}
+ .A .mapnote{font-size:11px}.A .sidehead{padding-block:10px}
+ .A .mhead{min-height:44px;padding-block:6px}
+ .A .legend{padding-block:9px}.A .sidebody{padding-block:10px}
+ .A .sidefoot{padding-block:8px}.A .part{padding:7px}
+ .A .down .caption{top:calc(100% + 10px)}
+ .A .up .caption{bottom:calc(100% + 10px)}.A .transport{padding-block:8px}
+}
+@media(min-width:981px) and (max-width:1150px){
+ .A .caption .long,.C .caption .long{display:none}
+ .A .pin.down .caption{top:calc(100% + 10px)}
+}
+@media(min-width:981px){
+ .B .transport{position:static;box-shadow:none}
+ .B .live-layout{display:flex;flex-direction:column}
+ .B .live-layout .transport{order:-1;margin:0 0 10px;padding-block:9px}
+ .B .live-layout .map{order:-2;margin-bottom:10px}
+ .B .live-layout .side{margin:0}
+ .B .sidebody>.choices{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .B .choices .pick:first-of-type{grid-column:1/-1}
+ .B .viewport{min-height:clamp(292px,33vh,470px)}
+ .B .sidehead{align-self:start}
+ .B .mhead{padding-block:7px;min-height:46px}
+ .B .sidebody{padding:10px 14px}
+ .B .partlist{margin-top:5px}
+}
+</style>
+</head>
+<body>
+<header><div class="container top">
+ <div class="brand"><b>A3U</b> 导览工作台</div>
+ <nav class="tabs" id="tabs" aria-label="工作区"></nav>
+ <div class="tools"><span class="tag off"><i class="disc"></i>离线原型</span><button data-do="reset" class="reset mini" title="恢复初始演示" aria-label="恢复示例"></button></div>
+</div></header>
+<main class="container" id="workspace"></main>
+<nav id="variants" aria-label="原型方案对比"></nav>
+<div id="toast" role="status" hidden></div>
+<dialog id="confirm"><h2></h2><p></p><div class="tools"><button class="btn" data-do="dismiss">取消</button><button class="primary" data-do="accept">确定</button></div></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const paths = {
+ map:'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15M15 6v15',
+ edit:'M14 5l5 5m-16 11l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16z',
+ play:'M6 4l13 8-13 8z', list:'M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1',
+ pause:'M7 5v14m10-14v14', stop:'M5 5h14v14H5z', jump:'M4 5l11 7-11 7zM19 5v14',
+ prev:'M20 5L9 12l11 7zM5 5v14', back:'M15 5l-7 7 7 7', forward:'M9 5l7 7-7 7',
+ reset:'M3 4v6h6 M3 10a9 9 0 1 1 2 8', plus:'M5 12h14M12 5v14',minus:'M5 12h14',
+ focus:'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M10 12h4', check:'M4 12l5 5L20 6',close:'M5 5l14 14M5 19L19 5',
+ route:'M8 18H6a3 3 0 1 1 0-6h12a3 3 0 1 0 0-6h-2M12 6a2 2 0 1 0-4 0 2 2 0 1 0 4 0M16 18a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
+ target:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8',
+ bookmark:'M6 3h12v18l-6-4-6 4z', flag:'M5 21V4m0 0q4-2 8 0t8 0v10q-4 2-8 0t-8 0',
+ once:'M12 3a9 9 0 1 1-9 9M3 5v7h6M11 10l2-2v8',fast:'M3 5l9 7-9 7zM12 5l9 7-9 7z',
+ left:'M20 12H4m7-7l-7 7 7 7',right:'M4 12h16m-7-7l7 7-7 7',
+ save:'M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-8h9v8', copy:'M8 8h13v13H8zM16 5V3H3v13h2',
+ pin:'M20 10q0 5-8 12Q4 15 4 10a8 8 0 0 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5'
+};
+const icon = k => k ? '<svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(k==='pause'?4:1.9)+'"><path d="'+paths[k]+'"/></svg>' : '';
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const btn=(op,label,cls='',i='',disabled=false,title='')=>'<button type="button" class="'+cls+'" data-do="'+op+'" '+(disabled?'disabled ':'')+(title?'title="'+esc(title)+'" aria-label="'+esc(title)+'"':'')+'>'+icon(i)+label+'</button>';
+const pad=n=>String(n).padStart(2,'0');
+const clone = obj=>JSON.parse(JSON.stringify(obj));
+const img="data:image/png;base64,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";
+const examples=[
+ ['迎宾点','展厅入口',133,51,'欢迎各位，请跟我到入口集合。','欢迎来到展厅，我是今天的导览员。','今天我们会依次参观五块展屏，途中可以随时提问。'],
+ ['1号屏','企业历程',126,145,'请跟我来到第一块屏幕，看看我们的发展历程。','这里展示了团队最初的机器人样机。','沿着时间线往右看，可以看到各代产品的变化。'],
+ ['2号屏','核心技术',122,233,'前方是核心技术展区，请留意右侧屏幕。','我们先看机器人怎样感知周围环境。','大家请看，屏幕上这条绿色曲线，展示了机器人如何绕过前方的障碍物。','接下来，我们去看看这项技术在生产线上的应用。'],
+ ['3号屏','智能制造',256,235,'请沿着展廊向前走，下一站是智能制造。','请看屏幕里的机械臂，它正在识别并分拣不同形状的零件。','更换工件后，系统会重新识别抓取位置。'],
+ ['4号屏','应用案例',388,241,'接下来去看几个真实工作场景。','这里展示的是机器人在仓储区搬运物料的过程。','请对比左侧的规划路径和右侧的实际作业画面。'],
+ ['5号屏','未来展望',519,244,'前方是本次参观的最后一块屏幕。','未来，机器人还将进入更多日常服务场景。','感谢各位参观，欢迎继续交流。'],
+ ['体验台','互动体验',110,328,'请跟我到互动体验台。','您可以在这里近距离观察机器人的手部动作。']
+];
+let defaults = examples.map(([label,title,x,y,travel,...parts],id)=>({id,label,title,x,y,travel,
+ parts:parts.map((text,k)=>({text,motion:k===0?'双手讲解':id===2&&k===1?'右手指引':'无动作',face:k===0?'讲话中':'默认表情'}))}));
+const makeProgram=(name,ids)=>({name,stops:ids.map(id=>clone(defaults[id]))});
+let programs=[makeProgram('展厅标准接待',[0,1,2,3,4,5]),makeProgram('精简参观',[0,3,2,5]),makeProgram('互动体验专场',[0,2,6,3,0])];
+programs[2].stops[4].parts=[{text:'我们回到了入口。感谢各位的参与！',motion:'挥手告别',face:'微笑'}];
+programs[2].stops[4].travel='我带大家回到入口。';
+programs[1].stops[1].parts[0].text='这是精简路线的重点，请看机械臂如何完成一次抓取。';
+const variants={A:'地图分栏',B:'地图与站序条',C:'全图浮窗'};
+let variant=new URL(location.href).searchParams.get('variant')||'A';
+if(!Object.hasOwn(variants,variant))variant='A';
+let page='play', editId=0, draft, dirty=false, field=0, viewId=2, selection=null, order=null;
+let zoom=1, panX=0, panY=0, showRoute=true, drag=null, toastTimer, onConfirm;
+const visit=(i,part=-1)=>({i,part,ms:0,returnTo:null});
+let live=clone(programs[0]), programId=0, main=visit(2,1), single=null, playing=false, finished=false, waiting=false, locationId=2, outcomes=['done','done'];
+let pose={x:defaults[2].x,y:defaults[2].y}, leg=null;
+function dock(){
+ locationId=currentStop().id;pose={x:currentStop().x,y:currentStop().y};leg=null
+}
+function travelTick(){
+ const p=current();
+ if(p.part>=0)return;
+ if(!leg||leg.owner!==p){
+  const target=currentStop(),from=pose;
+  const turn=(from.x>190)!==(target.x>190)&&Math.abs(from.y-target.y)>30;
+  leg={owner:p,points:turn?[from,{x:122,y:235},target]:[from,target]};
+ }
+ locationId=null;
+ const path=leg.points,t=Math.min(.999,p.ms/timePerPart())*(path.length-1),i=Math.floor(t);
+ const a=path[i],b=path[i+1];pose={x:a.x+(b.x-a.x)*(t-i),y:a.y+(b.y-a.y)*(t-i)};
+}
+function placePose(){
+ const marker=$('vehicle');if(!marker)return;
+ const near=defaults.some(s=>Math.hypot(s.x-pose.x,s.y-pose.y)<22);
+ marker.style.left='calc('+pose.x/581*100+'% - '+(near?(innerWidth<=650?23:35):0)+'px)';
+ marker.style.top=pose.y/394*100+'%';
+}
+const current=()=>single||main;
+const currentStop=()=>single?single.stop:live.stops[main.i];
+const stops=()=>page==='edit'?draft.stops:page==='map'?defaults:live.stops;
+const fullName=s=>s.label+' · '+s.title;
+const partName=p=>p<0?'前往途中':'到点第 '+(p+1)+' 段';
+const timePerPart=()=>current().part<0?4200:Math.max(2600,Math.min(7500,currentStop().parts[current().part].text.length*170));
+ 
+const message=(txt)=>{clearTimeout(toastTimer);$('toast').textContent=txt;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,2600)};
+function ask(title,body,label,fn){
+ const d=$('confirm');d.querySelector('h2').textContent=title;d.querySelector('p').textContent=body;d.querySelector('.primary').textContent=label;onConfirm=fn;d.showModal()
+}
+function selected(){return selection&&(selection.i>=0?stops()[selection.i]:defaults[selection.id])}
+function choose(id,i){
+ selection={id,i}; field=0;
+}
+function selectDefault(){
+ const list=stops();const idx=list.findIndex(s=>s.id===viewId);choose(viewId,idx);
+}
+
+
+function routeSvg(list,small=false){
+ const coords=list.map(s=>[s.x,s.y]);
+ let out='';
+ for(let n=1;n<coords.length;n++){
+  const [x,y]=coords[n-1], [u,v]=coords[n];
+  const color=page==='play'&&!small&&n<=main.i&&outcomes[n-1]==='done'&&outcomes[n]!=='skipped'?'#13805b':'#738b82';
+  const chain=[[x,y]];
+  if((x>190)!==(u>190)&&Math.abs(y-v)>30)chain.push([122,235]);
+  chain.push([u,v]);
+  const line=chain.map(a=>a.join(',')).join(' ');
+  const style='fill="none" stroke-linejoin="round" stroke-linecap="round"';
+  out+='<polyline points="'+line+'" '+style+' stroke="white" stroke-width="6"/><polyline points="'+line+'" '+style+' stroke="'+color+'" stroke-width="2.8" stroke-dasharray="5 6"/>';
+  for(let k=1;k<chain.length;k++){
+   const [a,b]=chain[k-1],[c,d]=chain[k];if(Math.hypot(a-c,b-d)<36)continue;
+   out+='<path d="M-5-6L6 0l-11 6 2-6z" transform="translate('+(a+c)/2+' '+(b+d)/2+') rotate('+Math.atan2(d-b,c-a)*180/Math.PI+')" fill="'+color+'" stroke="white" stroke-width="1"/>';
+  }
+ }
+ if(small)out+=coords.map(([x,y],n)=>'<circle cx="'+x+'" cy="'+y+'" r="14" fill="#126249" stroke="#fff" stroke-width="4"/>').join('');
+ return '<svg class="'+(small?'':'route')+'" viewBox="0 0 581 394" aria-hidden="true">'+(small?'<image href="'+img+'" width="581" height="394"/>':'')+out+'</svg>'
+}
+function mapPane(){
+ const list=stops(), queued=order?order.map(k=>list[k]):list, isPlay=page==='play', isMap=page==='map';
+ let chips=defaults.map((s,id)=>{
+  const which=queued.flatMap((v,k)=>v.id===id?[k]:[]), picked=selection?.id===id;
+  const now=isPlay&&!finished&&currentStop().id===id&&!waiting;
+  const mark=now?'now':!isPlay?'':which.every(i=>outcomes[i]==='done')&&which.length?'done':which.length&&which.every(i=>outcomes[i]==='skipped')?'skipped':'';
+  const held=isPlay&&(waiting||single&&!single.afterDone)&&live.stops[main.i].id===id;
+  const pos=id===2||id===4?'down':id===3||id===5?'up':'';
+  let caption='<span class="caption">'+s.label+'<span class="long"> · '+s.title+'</span>'+(held?'<span class="keep">主线断点</span>':'')+'</span>';
+  const numbers=which.map(i=>i+1).join('·');
+  const txt=(isMap||!numbers?'':('第 '+numbers+' 站，'))+fullName(s);
+  return '<button class="pin '+pos+' '+mark+(held?' held':'')+(picked?' picked':'')+(!which.length?' extra':'')+'" style="left:'+s.x/581*100+'%;top:'+s.y/394*100+'%" data-do="pin:'+id+'" aria-label="'+txt+'" title="'+txt+'"><span class="badge">'+(isMap?icon('pin'):numbers||(isPlay?'•':'+'))+'</span>'+caption+'</button>'
+ }).join('');
+ const note=order?'<b>按新顺序依次点选</b>已选 '+order.length+' / '+list.length+' 站':isMap?'<b>历史底图 · 模拟点位</b>仅预览点位默认内容':isPlay?'<b>圆点数字为节目站序</b>点选后可跳讲或单独讲解':'<b>点选站点编辑内容</b>点击 ＋ 添加未编排点位';
+ return '<section class="panel map"><div class="mhead"><div class="row"><h3>'+(isMap?'地图 11':'导览地图')+'</h3><span class="small">'+(isMap?'历史样例':'地图 11 · 模拟点位')+'</span></div><div class="tools">'+(page==='edit'&&!order?btn('order','按图重排','light mini','layers',list.length<2):'')+(isMap?'':btn('route',showRoute?'隐藏连线':'显示连线','mini','route'))+'</div></div>'+
+ '<div class="viewport"><div class="world" style="transform:translate('+panX+'px,'+panY+'px) scale('+zoom+')"><div class="base"><img alt="历史地图 11" draggable="false" src="'+img+'">'+(!isMap&&showRoute?routeSvg(queued):'')+chips+(isPlay?'<svg id="vehicle" viewBox="0 0 24 24" role="img" aria-label="模拟机器人位置"><path d="M2 3l20 9-20 9 4-9z" fill="#145ece" stroke="white" stroke-width="1.6"/></svg>':'')+'</div></div><div class="mapnote">'+note+'</div>'+
+ '<div class="zoom">'+btn('out','','','minus',zoom<=.8,'缩小')+btn('in','','','plus',zoom>=2.5,'放大')+'<i class="line"></i>'+btn('fit','','','focus',false,'复位地图')+'</div></div>'+
+ '<div class="legend">'+(isPlay?'<span><i class="dot done"></i>已讲</span><span><i class="dot now"></i>当前</span><span><i class="dot"></i>待讲</span><span><i class="dot skipped"></i>跳过</span><span><i class="dot picked"></i>选中</span><span style="color:#225cb8">➤ 机位</span>':isMap?'<span>历史底图 · 点位和内容均为示例</span>':'<span><i class="dot picked"></i>编辑中</span><span>＋ 未加入</span>')+
+ (!isMap?'<span class="detail" style="margin-left:auto"><i class="dash"></i>讲解顺序，非导航路径</span>':'')+'</div>'+
+ (variant==='B'&&!isMap?'<div class="rail">'+queued.map((s,i)=>btn('rail:'+i,pad(i+1)+' '+s.label,(isPlay&&!single&&main.i===i?'on ':'')+(selection?.i===i?'picked':''),'',!!order)).join('')+'</div>':'')+'</section>';
+}
+const side=(head,body,foot)=>'<section class="panel side"><div class="sidehead">'+head+'</div><div class="sidebody">'+body+'</div><div class="sidefoot">'+foot+'</div></section>';
+function duplicates(){
+ const matches=stops().flatMap((s,i)=>s.id===selection.id?[i]:[]);
+ return matches.length>1?'<div class="tools" style="margin-top:9px">本点多次到访 '+matches.map(i=>btn('rail:'+i,'第 '+(i+1)+' 站',selection.i===i?'light mini':'btn mini')).join('')+'</div>':'';
+}
+function pickButton(op,i,name,sub,cls){
+ return btn(op,'<span><span class="label">'+name+'</span><small>'+sub+'</small></span>',cls+' pick wide',i)
+}
+function mainText(){return finished?'主线已结束':('第 '+(main.i+1)+' 站 · '+live.stops[main.i].label+' · '+partName(main.part))}
+const pStart=()=>!finished&&main.part===-1&&!main.ms&&main.returnTo===null;
+function stateTag(){
+ return '<span class="tag '+(finished?'':playing?'running':'amber')+'"><i class="disc"></i>'+(finished?'已结束':waiting?'等待继续':playing?'播放中':(!single&&pStart()?'待出发':'已暂停'))+'</span>';
+}
+function pickPane(){
+ const s=selected(),i=selection.i,after=live.stops[i+1];
+ const head='<div class="spread"><span class="tag focusing">已选目标 · '+(i>=0?'第 '+(i+1)+' 站':'节目外点位')+'</span>'+btn('unpick','返回进度','blank','left')+'</div><h2>'+fullName(s)+'</h2>'+duplicates();
+ const body='<div class="gap choices"><p class="muted" style="grid-column:1/-1">前往途中'+(s.travel?'有引导语':'静默')+' · 到点 '+s.parts.length+' 段讲解</p>'+
+ (i>=0?pickButton('jump','jump','从本站继续播放','前往并讲解，'+(after?'讲完接着去'+after.label:'讲完结束主线'),'primary'):'')+
+ pickButton('once','once','单独讲解本站',finished?'前往并讲解，结束后留在本站':'主线保留原进度，讲完留在本站等候','btn')+
+ (i>=0?pickButton('mark','bookmark','设为续讲点','主线定位到本站并暂停，暂不出发','soft'):'<div class="note">这个点未加入节目，可用默认讲稿单独讲解。</div>')+'</div>';
+ return side(head,body,'<div class="row">'+stateTag()+'<span>主线 · '+mainText()+'</span></div>');
+}
+function progressPane(){
+ if(selection)return pickPane();
+ const s=currentStop(),p=current(),travel=p.part<0;
+ if(waiting||finished){
+  return side('<div class="row">'+stateTag()+'</div><h2>'+(waiting?(locationId===null?'插播已中断':'插播已结束'):'本次导览已结束')+'</h2>',
+   '<div class="gap"><p class="lead">'+(locationId===null?'已在途中暂停。':'当前停留在'+defaults[locationId].label+'。')+'</p>'+(waiting?'<div class="note warm"><b>主线已保留</b><br>'+mainText()+'<br>继续时'+(locationId===s.id?'从原断点接着讲。':'先返回'+s.label+'，再从断点续讲。')+'</div>'+btn('toggle','继续主线','primary wide','play'):'<p class="muted">已完成 '+outcomes.filter(x=>x==='done').length+' 站，跳过 '+outcomes.filter(x=>x==='skipped').length+' 站。</p>'+btn('restart','从头播放','primary wide','reset'))+'</div>',
+   waiting?'<span class="muted">也可以在地图上选择其他点位继续插播。</span>':btn('lib','回到节目库','blank','left'));
+ }
+ const sub=single?'临时插播':'第 '+(main.i+1)+' / '+live.stops.length+' 站';
+ const head='<div class="spread"><div class="row">'+stateTag()+'<span class="small strong">'+sub+'</span></div>'+btn('locate','定位','blank','target')+'</div><h2>'+fullName(s)+'</h2>'+
+ '<div class="stage"><div class="row '+(travel?'act':'ok')+'"><i class="step">'+(travel?'1':icon('check'))+'</i>'+(p.returnTo!==null?'返回断点':'前往途中')+'</div><i class="progressline"></i><div class="row '+(travel?'':'act')+'"><i class="step">2</i>到点讲解</div></div>';
+
+ const text=travel?(p.returnTo!==null?'正在返回'+s.label+'，到点后从第 '+(p.returnTo+1)+' 段接着讲。':s.travel||'静默前往，途中不播报。'):'';
+ const script=travel?'<div class="gap"><div class="spread"><h3>'+(p.returnTo!==null?'返回原站':'途中引导语')+'</h3><span class="muted">目标 · '+s.label+'</span></div><div class="part active lead">'+esc(text)+'</div><p class="muted">到点并停稳后，开始第 '+((p.returnTo??0)+1)+' 段讲解。</p></div>':
+  '<div class="spread"><span class="kicker">到点讲稿</span><span class="muted">第 '+(p.part+1)+' / '+s.parts.length+' 段</span></div><div class="partlist">'+s.parts.map((a,i)=>btn('seek:'+i,'<span class="num">'+(i<p.part?'✓':pad(i+1))+'</span><span class="parttext">'+esc(a.text||'（本段无台词）')+(i===p.part?'<small>'+esc(a.motion)+' · '+esc(a.face)+'</small>':'')+'</span>','part '+(i===p.part?'active':i<p.part?'past':''),'',false,'定位到第 '+(i+1)+' 段')).join('')+'</div>';
+ const body=(single&&!single.afterDone?'<div class="note warm" style="margin-bottom:10px">主线保留在 '+mainText()+'</div>':'')+script+
+ '<div class="ticker"><i id="elapsed"></i></div><div class="partnav">'+(travel?btn('advance','模拟到达','light mini','flag'):btn('seek:'+(p.part-1),'上一段','soft mini','back',p.part<1)+btn('seek:'+p.part,'重讲本段','soft mini','reset')+btn('advance',p.part+1<s.parts.length?'下一段':'完成本站','soft mini','forward'))+'</div>';
+ const next=live.stops[main.i+1];
+ return side(head,body,single?'<div class="spread">播完原地等候 '+btn('endOnce','结束插播','blank danger')+'</div>':'<div class="spread"><span class="small">下一站</span><b>'+(next?fullName(next):'节目结束')+'</b></div>')
+}
+function transport(){
+ const s=currentStop();
+ return '<section class="panel transport"><div class="status"><div><h3>'+(finished?'主线结束':waiting?'主线等待继续':(single?'插播':'主线')+' · '+s.label)+'</h3><small>'+(finished?'可重新播放':waiting?mainText():(playing?'正在播放':!single&&pStart()?'待出发':'已暂停')+' · '+partName(current().part))+'</small></div></div><div class="control">'+
+ btn('prev','上一站','btn','prev',!!single||finished||main.i<1)+btn(finished?'restart':'toggle',finished?'从头播放':playing?'暂停':waiting?'继续主线':single?'继续插播':pStart()?'开始播放':'继续播放','primary play',playing?'pause':'play')+btn('next','下一站','btn','jump',!!single||finished||main.i===live.stops.length-1)+'</div><div class="tools right">'+
+ (single?btn('finishOnce','模拟讲完','light mini','fast'):btn('fast','模拟讲完本站','mini','fast',finished||waiting))+btn('stop','结束节目','red mini','stop',finished)+'</div></section>'
+}
+const optionList=(arr,value)=>arr.map(a=>'<option '+(a===value?'selected':'')+'>'+a+'</option>').join('');
+function editorPane(){
+ const s=selected(),i=selection.i,isMap=page==='map',list=stops();
+ if(order){
+   return side('<div class="spread"><h3>按图重排</h3>'+btn('cancelOrder','取消','blank')+'</div>',
+   '<div class="gap"><p>按想讲解的顺序，依次点击地图上的点位。重复到访的点可点多次。</p><div class="note">'+(order.map(k=>list[k].label).join(' → ')||'请选择第一站')+'</div><p class="muted">已选 '+order.length+' / '+list.length+' 站，所有站点选完后即可应用。</p></div>',
+   '<div class="spread">'+btn('undo','撤回上一步','btn','reset',!order.length)+btn('apply','应用新顺序','primary','check',order.length!==list.length)+'</div>')
+ }
+ const head='<div class="spread"><h3>'+fullName(s)+'</h3><span class="tag">'+(isMap?'点位默认配置':i>=0?'第 '+(i+1)+' 站':'未加入')+'</span></div>'+(!isMap?duplicates():'');
+ if(i<0)return side(head,'<div class="gap"><p class="muted">加入后可单独调整本节目中的讲稿。</p><div class="note">'+esc(s.travel||'无途中引导语')+'<br>到点后有 '+s.parts.length+' 段讲解</div>'+btn('add','加入节目末尾','primary','plus')+'</div>','<span class="muted">下次点选本点可调整站序。</span>');
+ const travel=field<0,a=s.parts[field];
+ const body='<div class="gap">'+(isMap?'':'<div class="spread"><label>站序　<select data-field="position" aria-label="调整站序">'+list.map((_,k)=>'<option value="'+k+'" '+(k===i?'selected':'')+'>第 '+(k+1)+' 站</option>').join('')+'</select></label><div class="tools">'+btn('earlier','前移','btn mini','',i===0)+btn('later','后移','btn mini','',i===list.length-1)+'</div></div>')+
+ '<div class="tabgroup">'+btn('field:-1','前往途中',travel?'on':'')+btn('field:0','到点讲解',travel?'':'on')+'</div>'+
+ (travel?'':'<div class="tools">'+s.parts.map((_,k)=>btn('field:'+k,'第 '+(k+1)+' 段',k===field?'light mini':'soft mini')).join('')+btn('addPart','加一段','mini green','plus')+'</div>')+
+ '<label class="field">'+(travel?'途中引导语':'本站讲解词')+'<textarea rows="3" data-field="'+(travel?'travel':'text')+'" placeholder="留空则跳过语音">'+esc(travel?s.travel:a.text)+'</textarea></label>'+
+ (travel?'<p class="muted">前往该点位时播放，每次行程只播一次。</p>':'<div class="twocol"><label class="field">动作<select data-field="motion">'+optionList(['无动作','右手指引','双手讲解','挥手告别','点头认可'],a.motion)+'</select></label><label class="field">面屏表情<select data-field="face">'+optionList(['默认表情','讲话中','微笑'],a.face)+'</select></label></div><div class="spread"><div class="tools">'+btn('partUp','前移','mini','',field===0)+btn('partDown','后移','mini','',field===s.parts.length-1)+'</div>'+btn('removePart','删除本段','mini danger','',s.parts.length===1)+'</div>')+'</div>';
+ return side(head,body,isMap?'<span class="muted">调整默认讲稿只影响后续新增的站。原型不下发导航。</span>':'<div class="spread">'+btn('duplicate','再访本站','blank','copy')+btn('remove','从节目移除','mini danger')+'</div>');
+}
+function library(){
+ return '<div class="bar"><h1>节目库</h1><div class="tools">仅本页保留修改 '+btn('new','新建节目','primary','plus')+'</div></div><section class="panel libbar spread"><div><span class="small">当前场次 · '+esc(live.name)+'</span><h3>'+mainText()+'</h3></div>'+btn('play','查看播放台','btn','forward')+'</section><div class="libgrid">'+programs.map((a,i)=>'<article class="panel program"><div class="thumb">'+routeSvg(a.stops,true)+(i===programId?'<span class="tag running">当前场次</span>':'')+'</div><div class="sidebody gap"><h2>'+esc(a.name)+'</h2><p class="muted">地图 11　·　'+a.stops.length+' 站　·　'+a.stops.reduce((n,s)=>n+s.parts.length,0)+' 段讲解</p><p>'+a.stops.map(s=>s.label).join(' → ')+'</p></div><div class="sidefoot spread"><div class="tools">'+btn('edit:'+i,'编排','mini','edit')+btn('copy:'+i,'复制','mini','copy')+'</div>'+btn('load:'+i,'载入播放台','primary mini','play')+'</div></article>').join('')+'</div>';
+}
+function heading(){
+ if(page==='map')return '<div class="bar"><div class="heading row"><h1>地图与操控</h1><span class="small">点选地图查看默认讲稿 · 仅本页有效</span></div>'+btn('edit','去编排节目','primary','edit')+'</div>';
+ if(page==='edit')return '<div class="bar"><div class="heading row">'+btn('lib','节目库','mini','left')+'<input class="name" aria-label="节目名称" data-field="name" value="'+esc(draft.name)+'"><span class="muted">'+draft.stops.length+' 站 · 仅本页保存</span></div><div class="tools">'+btn('new','新建','btn mini','plus')+btn('save','保存节目','btn','save',!!order||!draft.stops.length)+btn('preview','保存并载入','primary','play',!!order||!draft.stops.length)+'</div></div>';
+ return '<div class="bar"><div class="row heading">'+btn('lib','节目库','btn mini','layers')+'<i class="line"></i><h1>'+esc(live.name)+'</h1>'+btn('edit','编排','mini green','edit')+'</div><div class="main-progress"><div class="spread"><span class="small">主线进度</span><b>'+(finished?'结束':'第 '+(main.i+1)+' / '+live.stops.length+' 站')+'</b></div><div class="meter">'+live.stops.map((s,i)=>'<span class="'+(!finished&&i===main.i?'now':outcomes[i]||'')+'" title="'+fullName(s)+'"></span>').join('')+'</div></div></div>';
+}
+
+
+function VariantA(map,detail){return '<div class="grid">'+map+detail+'</div>'}
+function VariantB(map,detail){return map+detail}
+function VariantC(map,detail){return '<div class="float">'+map+detail+'</div>'}
+function draw(){
+ $('tabs').innerHTML=btn('map','地图与操控',page==='map'?'on':'','map')+btn('edit','节目编排',page==='edit'?'on':'','edit')+btn(page==='play'?'lib':'play','节目管理与播放'+(page!=='play'&&playing?' · 播放中':''),['play','lib'].includes(page)?'on':'','play');
+ $('variants').innerHTML=btn('vprev','','','left',false,'上一方案')+'<span>方案 '+variant+'　'+variants[variant]+'</span>'+btn('vnext','','','right',false,'下一方案');
+ const box=$('workspace');box.className='container '+variant;
+ if(page==='lib'){box.innerHTML=library();return}
+ const layout={A:VariantA,B:VariantB,C:VariantC}[variant];
+ box.innerHTML=heading()+'<div class="'+(page==='play'?'live-layout':'')+'">'+layout(mapPane(),page==='play'?progressPane():editorPane())+(page==='play'?transport():'')+'</div>';
+ tickBar();
+}
+function switchVariant(n){
+ variant='ABC'[('ABC'.indexOf(variant)+n+3)%3];
+ const url=new URL(location.href);url.searchParams.set('variant',variant);
+ try{history.replaceState(null,'',url)}catch{}
+ zoom=1;panX=panY=0;draw()
+}
+function openPage(next,id=programId){
+ if(page==='edit'&&dirty){
+  ask('离开节目编排？','离开将丢弃本次未保存的编排，已载入的场次不受影响。','放弃修改',()=>{dirty=false;openPage(next,id)});return
+ }
+ page=next;order=null;selection=null;zoom=1;panX=panY=0;
+ if(next==='edit'){
+  editId=id; draft=id<0?makeProgram('新节目',[]):clone(programs[id]);
+  const idx=id===programId?Math.min(main.i,draft.stops.length-1):0;
+  choose(draft.stops[idx]?.id??0,draft.stops.length?idx:-1);
+ }
+ if(next==='map')selectDefault();
+ draw(); $('workspace').scrollTop=0;
+}
+function begin(i,go=true){
+ single=null;waiting=finished=false;selection=null;playing=go;
+ outcomes=Array.from({length:i},(_,k)=>outcomes[k]||'skipped');
+ main=visit(i);
+}
+function loadProgram(id){
+ const go=()=>{
+  programId=id;live=clone(programs[id]);outcomes=[];begin(0,false);openPage('play');
+  message('已载入第一站，点击播放后出发')
+ };
+ if(!finished)ask('载入「'+programs[id].name+'」？','将替换本次场次的进度，保留节目编排。新节目在第一站等待开始。','载入节目',go);else go();
+}
+function save(thenPlay){
+ if(!draft.name.trim()){message('请填写节目名称');return}
+ if(editId<0)editId=programs.length;
+ programs[editId]=clone(draft);dirty=false;
+ if(thenPlay)loadProgram(editId);else{draw();message('节目已保存在本页，当前播放场次不变')}
+}
+function togglePlay(){
+ selection=null;
+ if(waiting){
+  waiting=false;
+  if(locationId!==currentStop().id&&main.part>=0){
+   main.returnTo=main.part;main.part=-1;
+  }
+  main.ms=0;leg=null;
+ }
+ playing=!playing;
+}
+function completeOnce(){
+ const done=single.afterDone;
+ single=null;selection=null;playing=false;waiting=!done;finished=done;
+}
+function completedStation(){
+ dock();
+ if(single){completeOnce();return}
+ outcomes[main.i]='done';
+ if(main.i+1===live.stops.length){playing=false;finished=true;return}
+ main=visit(main.i+1);
+}
+function advance(){
+ const p=current();p.ms=0;
+ if(p.part<0){
+   p.part=p.returnTo??0;p.returnTo=null;dock();
+ }else if(p.part<currentStop().parts.length-1)p.part++;
+ else completedStation();
+}
+function tickBar(){placePose();if($('elapsed'))$('elapsed').style.width=Math.min(100,100*current().ms/timePerPart())+'%'}
+setInterval(()=>{
+ if(!playing||$('confirm').open)return;
+ const p=current();p.ms+=100;travelTick();tickBar();
+ if(p.ms>=timePerPart()){
+  advance();
+  if(page==='play'||page==='lib')draw();
+  else if(!playing)$('tabs').lastElementChild.innerHTML=icon('play')+'节目管理与播放';
+ }
+},100);
+function handleTarget(id,i){
+ const list=stops();
+ if(order){
+  let k=list.findIndex((s,n)=>s.id===id&&!order.includes(n));
+  if(k<0){message('该点没有待编排的讲解站');return}
+  order.push(k);draw();return;
+ }
+ if(i===undefined)i=list.findIndex(s=>s.id===id);
+ if(page==='map')viewId=id;
+ choose(id,i);
+ draw();
+ if(variant==='B'||matchMedia('(max-width:980px)').matches)document.querySelector('.side')?.scrollIntoView({block:'nearest'});
+}
+function moveSelected(to){
+ const item=draft.stops.splice(selection.i,1)[0];draft.stops.splice(to,0,item);selection.i=to;dirty=true
+}
+function editOp(op,n){
+ const i=selection.i,s=selected(),list=stops();
+ if(op==='field'){field=n;return}
+ if(op==='order'){order=[];return}
+ if(op==='add'||op==='duplicate'){
+  list.push(clone(s));choose(s.id,list.length-1);
+ }else if(op==='earlier'||op==='later')moveSelected(i+(op==='earlier'?-1:1));
+ else if(op==='remove'){
+  list.splice(i,1);const idx=Math.min(i,list.length-1);choose(list[idx]?.id??s.id,idx);
+ }else if(op==='addPart'){
+  field=s.parts.push({text:'',motion:'无动作',face:'默认表情'})-1;
+ }else if(op==='removePart'){
+  s.parts.splice(field,1);field=Math.min(field,s.parts.length-1);
+ }else if(op==='partUp'||op==='partDown'){
+  const next=field+(op==='partUp'?-1:1);
+  [s.parts[field],s.parts[next]]=[s.parts[next],s.parts[field]];field=next
+ }
+ if(page==='edit')dirty=true;
+}
+$('workspace').addEventListener('input',e=>{
+ const k=e.target.dataset.field;
+ if(!k)return;
+ if(k==='name')draft.name=e.target.value;
+ else if(k==='position'){moveSelected(Number(e.target.value));draw()}
+ else if(k==='travel')selected().travel=e.target.value;
+ else selected().parts[field][k]=e.target.value;
+ if(page==='edit')dirty=true;
+});
+
+
+document.addEventListener('click',e=>{
+ const cmd=e.target.closest('button')?.dataset.do;if(!cmd)return;
+ const [op,arg]=cmd.split(':'),n=Number(arg);
+ switch(op){
+  case 'vprev':case 'vnext':return switchVariant(op==='vprev'?-1:1);
+  case 'reset':return ask('恢复演示场景？','清空本页的演示修改，回到第 3 站的第 2 段。','恢复示例',()=>location.reload());
+  case 'accept':$('confirm').close();return onConfirm();
+  case 'dismiss':return $('confirm').close();
+  case 'map':case 'play':case 'lib':return openPage(op);
+  case 'edit':if(page==='edit'&&!arg)return;return openPage('edit',arg===undefined?programId:n);
+  case 'new':return openPage('edit',-1);
+  case 'copy':{
+    const copy=clone(programs[n]);copy.name+=' · 副本';programs.push(copy);
+    return openPage('edit',programs.length-1)
+  }
+  case 'save':case 'preview':return save(op==='preview');
+  case 'load':return loadProgram(n);
+  case 'route':showRoute=!showRoute;break;
+  case 'in':zoom=Math.min(2.5,zoom+.25);break;
+  case 'out':zoom=Math.max(.8,zoom-.25);break;
+  case 'fit':zoom=1;panX=panY=0;break;
+  case 'locate':{
+    const s=currentStop(),base=document.querySelector('.base');zoom=1.25;
+    panX=(.5-s.x/581)*base.offsetWidth*zoom;panY=(.5-s.y/394)*base.offsetHeight*zoom;break
+  }
+  case 'pin':return handleTarget(n);
+  case 'rail':return handleTarget(stops()[n].id,n);
+  case 'unpick':selection=null;break;
+  case 'undo':order.pop();break;
+  case 'cancelOrder':case 'apply':
+   if(op==='apply'){draft.stops=order.map(i=>draft.stops[i]);dirty=true}
+   order=null;choose(draft.stops[0].id,0);break;
+  case 'stop':
+   return ask('结束本次导览？','本场次停止播放。节目编排仍然保留，可以重新从第一站开始。','结束节目',()=>{
+    single=null;playing=waiting=false;finished=true;selection=null;draw()
+   });
+  case 'restart':outcomes=[];begin(0);break;
+  case 'toggle':togglePlay();break;
+  case 'prev':case 'next':begin(main.i+(op==='prev'?-1:1));break;
+  case 'advance':advance();break;
+  case 'seek':current().part=n;current().ms=0;break;
+  case 'jump':begin(selection.i);break;
+  case 'mark':begin(selection.i,false);message('续讲点已调整，点击播放才会出发');break;
+  case 'once':{
+   const stop=clone(selected()),afterDone=finished||!!single?.afterDone;
+   single={...visit(selection.i),stop,afterDone};playing=true;waiting=finished=false;selection=null;break
+  }
+  case 'fast':case 'finishOnce':selection=null;completedStation();break;
+  case 'endOnce':completeOnce();break;
+  default:editOp(op,n)
+ }
+ draw()
+});
+document.addEventListener('keydown',e=>{
+ if($('confirm').open||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('select,input,textarea,[contenteditable]'))return;
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();switchVariant(e.key==='ArrowRight'?1:-1)}
+ if(e.key==='Escape'&&page==='play'&&selection){selection=null;draw()}
+});
+$('workspace').addEventListener('pointerdown',e=>{
+ const el=e.target.closest('.viewport');if(!el||e.target.closest('button'))return;
+ drag={x:e.clientX-panX,y:e.clientY-panY,id:e.pointerId};el.setPointerCapture(e.pointerId);
+});
+$('workspace').addEventListener('pointermove',e=>{
+ if(!drag||drag.id!==e.pointerId)return;
+ const world=document.querySelector('.world');if(!world)return;
+ panX=e.clientX-drag.x;panY=e.clientY-drag.y;
+ world.style.transform='translate('+panX+'px,'+panY+'px) scale('+zoom+')'
+});
+document.addEventListener('lostpointercapture',()=>drag=null);
+document.querySelector('.reset').innerHTML=icon('reset')+'<span>恢复示例</span>';
+draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "11",
+  "captured_on": "2026-11-24",
+  "points": [
+    {
+      "point_id": 1,
+      "name": "充电点7",
+      "point_type": "NaviPointType_STANDBY_POINT",
+      "pixel_pose": {"position": {"u": 104, "v": 291}}
+    },
+    {
+      "point_id": 2,
+      "name": "导航点1",
+      "point_type": "NaviPointType_NAVI_POINT",
+      "pixel_pose": {"position": {"u": 267, "v": 243}}
+    }
+  ]
+}
