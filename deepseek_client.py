@@ -6,6 +6,7 @@ import httpx
 
 
 URL = "https://api.deepseek.com/chat/completions"
+MODELS_URL = "https://api.deepseek.com/models"
 DEFAULT_MODEL = "deepseek-flash"
 SYSTEM_PROMPT = (
     "你是展厅的 A3 导览机器人。请用自然口语简短回答访客的问题，尽量在四十个汉字以内，"
@@ -33,8 +34,31 @@ class DeepSeekClient:
         model = options.get("model")
         return cls(key.strip(), (model.strip() if isinstance(model, str) else "") or DEFAULT_MODEL)
 
+    def _request(self, method, url, **kwargs):
+        # Both endpoints are fixed. Never follow redirects with credentials.
+        try:
+            with httpx.Client(transport=self._transport, trust_env=False, follow_redirects=False,
+                              timeout=httpx.Timeout(10, connect=3)) as client:
+                response = client.request(method, url, headers={"Authorization": f"Bearer {self._key}"}, **kwargs)
+        except httpx.TimeoutException:
+            raise DeepSeekError("DeepSeek 响应超时") from None
+        except (httpx.HTTPError, ValueError):
+            raise DeepSeekError("DeepSeek 请求失败，请检查网络和密钥") from None
+        if not response.is_success:
+            reason = {401: "密钥无效", 402: "余额不足", 429: "请求过于频繁"}.get(
+                response.status_code, f"请求失败（HTTP {response.status_code}）")
+            raise DeepSeekError(f"DeepSeek {reason}")
+        try:
+            return response.json()
+        except ValueError:
+            raise DeepSeekError("DeepSeek 返回格式异常") from None
+
+    def check_connection(self):
+        result = self._request("GET", MODELS_URL, timeout=4)
+        if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+            raise DeepSeekError("DeepSeek 模型列表格式异常")
+
     def chat(self, text):
-        # The key is only sent to the fixed HTTPS endpoint. Do not follow redirects.
         payload = {
             "model": self.model,
             "messages": [
@@ -45,21 +69,9 @@ class DeepSeekClient:
             "thinking": {"type": "disabled"},
             "stream": False,
         }
+        result = self._request("POST", URL, json=payload)
         try:
-            with httpx.Client(transport=self._transport, trust_env=False, follow_redirects=False,
-                              timeout=httpx.Timeout(10, connect=3)) as client:
-                response = client.post(URL, headers={"Authorization": f"Bearer {self._key}"}, json=payload)
-        except httpx.TimeoutException:
-            raise DeepSeekError("DeepSeek 响应超时") from None
-        except (httpx.HTTPError, ValueError):
-            raise DeepSeekError("DeepSeek 请求失败，请检查网络和密钥") from None
-
-        if not response.is_success:
-            reason = {401: "密钥无效", 402: "余额不足", 429: "请求过于频繁"}.get(
-                response.status_code, f"请求失败（HTTP {response.status_code}）")
-            raise DeepSeekError(f"DeepSeek {reason}")
-        try:
-            choice = response.json()["choices"][0]
+            choice = result["choices"][0]
             message = choice["message"]
             content = message["content"]
         except (ValueError, KeyError, IndexError, TypeError):

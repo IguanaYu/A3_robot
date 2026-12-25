@@ -370,7 +370,7 @@ def connect_session(session, settings):
 
 @app.post("/api/voice/connect")
 def connect_voice():
-    """Connect without a map or motion handler. Chat requires explicit opt-in."""
+    """Connect for Q&A while the workbench reads the robot map."""
     with voice_lifecycle:
         if voice is not None:
             return voice.status()
@@ -380,9 +380,15 @@ def connect_voice():
         return connect_session(session, settings)
 
 
+class VoiceStart(PoseRequest):
+    automatic: StrictBool = False
+
+
 @app.post("/api/voice/start")
-def start_voice(device: PoseRequest):
+def start_voice(device: VoiceStart):
     with voice_lifecycle:
+        if device.automatic and (voice is None or not voice.auto_guide or not voice.connection_only):
+            return voice_status()
         if voice is not None and not voice.connection_only:
             raise NavigationError("语音带路已经开启，请先关闭当前连接。")
         settings = load_settings(ROOT / "voice.local.json")
@@ -395,9 +401,28 @@ def start_voice(device: PoseRequest):
             snapshot = AimDKMap(client).read()
         if snapshot["id"] != map_id(device.map_id):
             raise NavigationError("工作地图已变化，请重新读取地图。")
+        if voice is not None:
+            voice.set_guidance(address, snapshot, voice_command)
+            return voice.status()
         session = VoiceSession(address, snapshot, voice_command,
                                chat_client=DeepSeekClient.from_config(settings["deepseek"]))
         return connect_session(session, settings)
+
+
+@app.post("/api/voice/unguided")
+def disable_guidance():
+    with voice_lifecycle:
+        if voice is not None:
+            voice.set_guidance()
+        return voice_status()
+
+
+@app.post("/api/voice/check")
+def check_chat():
+    session = voice
+    if session is not None:
+        session.check_chat()
+    return voice_status()
 
 
 @app.post("/api/voice/chat")

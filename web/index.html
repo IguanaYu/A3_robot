@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eef2ee">
   <title>A3U 导览工作台</title>
-  <link rel="stylesheet" href="/web/style.css?v=guide3">
-  <link rel="stylesheet" href="/web/guide.css?v=voice2">
-  <link rel="stylesheet" href="/web/tour.css?v=1">
-  <script src="/web/map.js?v=tour1" defer></script>
-  <script src="/web/guide.js?v=tour1" defer></script>
-  <script src="/web/tour.js?v=1" defer></script>
+  <link rel="stylesheet" href="/web/style.css?v=5">
+  <link rel="stylesheet" href="/web/guide.css?v=5">
+  <link rel="stylesheet" href="/web/tour.css?v=5">
+  <script src="/web/map.js?v=5" defer></script>
+  <script src="/web/guide.js?v=5" defer></script>
+  <script src="/web/tour.js?v=5" defer></script>
 </head>
 <body>
   <div class="page">
@@ -24,47 +24,59 @@
       <nav class="tour-tabs" aria-label="工作区">
         <button data-tour="map" aria-pressed="true">地图与操控</button>
         <button data-tour="compose">节目编排</button>
-        <button data-tour="manage">节目管理与播放</button>
+        <button data-tour="manage">节目管理与播放<span id="task-dot" role="img" aria-label="任务进行中" title="任务进行中" hidden></span></button>
       </nav>
-      <div class="toolbar-actions voice-controls">
-        <span id="connection" class="connection" role="status" title="RobotDevHelper 连接状态">地图未连接</span>
-        <button class="link" id="sdk-toggle" type="button" disabled>连接灵心</button>
-        <button class="button" id="voice-toggle" type="button" aria-pressed="false" disabled>开启语音带路</button>
+      <div class="settings">
+        <button class="button" id="settings-toggle" type="button" aria-expanded="false"
+                aria-controls="settings-panel" aria-label="机器人状态与设置" title="机器人状态与设置">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 2h4l.65 2.75 1.8 1.04 2.7-.81 2 3.46-2.05 1.94v3.24l2.05 1.94-2 3.46-2.7-.81-1.8 1.04L14 22h-4l-.65-2.75-1.8-1.04-2.7.81-2-3.46 2.05-1.94v-3.24L2.85 8.44l2-3.46 2.7.81 1.8-1.04Z"/>
+            <circle cx="12" cy="12" r="3.5"/>
+          </svg>
+        </button>
+        <section id="settings-panel" aria-labelledby="settings-title" hidden>
+          <h2 id="settings-title">机器人状态与设置</h2>
+          <div class="setting-row">
+            <strong>灵心</strong>
+            <span id="voice-state" class="connection" role="status">未连接</span>
+            <button type="button" id="sdk-toggle" class="switch" role="switch" aria-checked="false" aria-label="连接灵心" disabled></button>
+          </div>
+          <div class="setting-row">
+            <strong>DeepSeek 问答</strong>
+            <span id="chat-state" class="connection" role="status">未开启</span>
+            <button type="button" id="chat-toggle" class="switch" role="switch" aria-checked="false" aria-label="DeepSeek 问答" disabled></button>
+          </div>
+          <div class="setting-row">
+            <strong>语音带路</strong>
+            <span id="guide-mode" class="connection" role="status">等待读图</span>
+            <button type="button" id="voice-toggle" class="switch" role="switch" aria-checked="false" aria-label="语音带路" disabled></button>
+          </div>
+          <p id="voice-detail" class="hint"></p>
+          <p id="voice-error" class="warn" role="alert"></p>
+          <button class="button stop" id="tour-pause" data-tour="pause" hidden>暂停节目</button>
+          <button class="button stop" id="guide-stop" hidden>停止讲解</button>
+          <form id="device">
+            <div class="setting-row">
+              <label for="address">RobotDevHelper 地址</label>
+              <span id="connection" class="connection" role="status">未连接</span>
+            </div>
+            <input id="address" name="address" type="text" value="10.8.0.213:9001"
+                   autocomplete="off" spellcheck="false" required>
+            <p id="device-error" class="warn" role="alert"></p>
+            <div class="toolbar-actions">
+              <button id="check" type="button" class="button">测试连接</button>
+              <button id="read" type="submit" class="button primary">读取当前地图</button>
+            </div>
+          </form>
+        </section>
       </div>
     </header>
 
     <main>
-      <form id="device" class="toolbar">
-        <div class="device-address">
-          <label for="address">RobotDevHelper 地址</label>
-          <input id="address" name="address" type="text" value="10.8.0.213:9001"
-                 autocomplete="off" spellcheck="false" required>
-        </div>
-        <div class="toolbar-actions">
-          <button id="sample" type="button" class="button">加载历史样例</button>
-          <button id="check" type="button" class="button">测试连接</button>
-          <button id="read" type="submit" class="button primary">读取当前地图</button>
-        </div>
-      </form>
       <p id="error" class="message error" role="alert" hidden></p>
-      <section id="voice-panel" class="voice-panel" aria-label="灵心问答与语音带路" hidden>
-        <strong id="voice-state" role="status"></strong>
-        <button type="button" id="chat-toggle" class="link" aria-pressed="false" hidden>开启 DeepSeek 问答</button>
-        <span id="voice-heard"></span>
-        <span id="voice-reply"></span>
-        <span id="chat-error" role="status" class="warn"></span>
-      </section>
-      <section id="live-guide" class="panel live-guide" hidden aria-label="讲解任务">
-        <div>
-          <strong id="guide-state" role="status"></strong>
-          <p id="channel-state"></p>
-        </div>
-        <div class="toolbar-actions">
-          <button class="button stop" id="guide-stop">停止讲解</button>
-        </div>
-      </section>
-
-      <section id="tour-banner" class="panel" aria-live="polite" hidden></section>
+      <p id="live-guide" class="message error" role="alert" hidden></p>
+      <p id="tour-error" class="message error" role="alert" hidden></p>
       <section id="tour-heading" hidden>
         <div class="tour-row">
           <button class="button" data-tour="library">节目库</button>

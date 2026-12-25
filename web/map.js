@@ -23,7 +23,8 @@ let pollTimer;
 let navRevision = 0;
 let voiceSession = null;
 let switchingVoice = false;
-let switchingChat = false;
+let voiceError = "";
+let checkingChat = false;
 let poseTimer;
 let poseRevision = 0;
 let posePending = false;
@@ -74,10 +75,10 @@ async function request(path, data) {
   return result;
 }
 
-function setConnection(state, label) {
-  const indicator = $("connection");
+function setStatus(id, state, label) {
+  const indicator = $(id);
   indicator.dataset.state = state;
-  indicator.textContent = label;
+  if (indicator.textContent !== label) indicator.textContent = label;
 }
 
 function setSource(state, label) {
@@ -96,21 +97,21 @@ async function run(button, pendingText, action, deviceRequest = false) {
   renderNavigation();
   const originalText = button.textContent;
   button.textContent = pendingText;
-  const inputs = [address, $("check"), $("read"), $("read-pose"), $("sample")];
+  const inputs = [address, $("check"), $("read"), $("read-pose")];
   inputs.forEach((input) => { input.disabled = true; });
-  $("error").hidden = true;
+  $("device-error").textContent = "";
   try {
     await action();
+    return true;
   } catch (error) {
     if (deviceRequest) {
-      setConnection("error", "未确认在线");
+      setStatus("connection", "error", "未确认在线");
       if (snapshot?.source === "robot") setSource("stale", "上次读取");
     }
-    $("error").textContent = error.message;
-    $("error").hidden = false;
+    $("device-error").textContent = error.message;
     if (!snapshot) {
       $("map-name").textContent = "尚未读取地图";
-      $("placeholder").textContent = "连接 RobotDevHelper 后读取当前地图，或加载历史样例。";
+      $("placeholder").textContent = "未能读取地图，请在右上角设置中重试。";
       $("placeholder").hidden = false;
     }
   } finally {
@@ -274,11 +275,13 @@ async function refreshPose() {
     const pose = await request("/api/pose", { address: mapAddress, map_id: snapshot.id });
     if (revision === poseRevision) {
       showPose(pose);
+      setStatus("connection", "online", "已连接");
       nextDelay = Math.max(0, POSE_INTERVAL_MS - (performance.now() - start));
     }
   } catch (error) {
     if (revision === poseRevision) {
       if (error.status === 409) setSource("stale", "上次读取");
+      setStatus("connection", "error", "未确认在线");
       hidePoseMarker();
       $("read-pose").title = error.message;
     }
@@ -363,8 +366,26 @@ viewport.addEventListener("lostpointercapture", (event) => {
   viewport.classList.remove("dragging");
 });
 
+function showSettings(open) {
+  $("settings-panel").hidden = !open;
+  $("settings-toggle").setAttribute("aria-expanded", String(open));
+  if (open) checkChat();
+}
+
+$("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
+document.addEventListener("click", event => {
+  if (!event.target.closest(".settings")) showSettings(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("settings-panel").hidden) {
+    showSettings(false);
+    $("settings-toggle").focus();
+  }
+});
+
 address.addEventListener("input", () => {
-  setConnection("", "未连接");
+  $("device-error").textContent = "";
+  setStatus("connection", "", "未连接");
   if (snapshot?.source === "robot" && address.value.trim() !== mapAddress) {
     clearPose();
     setSource("stale", "上次读取");
@@ -376,7 +397,7 @@ $("check").addEventListener("click", () => {
   run($("check"), "测试中…", async () => {
     await request("/api/connection", { address: address.value.trim() });
     rememberAddress();
-    setConnection("online", "已连接");
+    setStatus("connection", "online", "已连接");
   }, true);
 });
 
@@ -384,14 +405,19 @@ $("device").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!canReplaceGuides()) return;
   clearPose();
-  run($("read"), "读取中…", async () => {
+  readCurrentMap();
+});
+
+async function readCurrentMap() {
+  const loaded = await run($("read"), "读取中…", async () => {
     const target = address.value.trim();
     const data = await request("/api/map", { address: target });
     await showSnapshot(data, target);
     rememberAddress();
-    setConnection("online", "已连接");
+    setStatus("connection", "online", "已连接");
   }, true);
-});
+  if (loaded) autoStartGuide();
+}
 
 $("read-pose").addEventListener("click", refreshPose);
 document.addEventListener("visibilitychange", () => {
@@ -401,7 +427,7 @@ document.addEventListener("visibilitychange", () => {
 
 function loadSample() {
   if (!canReplaceGuides()) return;
-  return run($("sample"), "加载中…", async () => showSnapshot(await request("/api/sample")));
+  return run($("read"), "加载中…", async () => showSnapshot(await request("/api/sample")));
 }
 
 function isCurrentMap() {
@@ -410,76 +436,97 @@ function isCurrentMap() {
     && address.value.trim() === mapAddress;
 }
 
-function renderVoice() {
-  const button = $("voice-toggle");
-  const sdkButton = $("sdk-toggle");
-  const connected = Boolean(voiceSession?.enabled);
-  const enabled = connected && !voiceSession.connection_only;
-  sdkButton.hidden = enabled;
-  sdkButton.disabled = switchingVoice || switchingChat;
-  sdkButton.textContent = connected ? "断开灵心" : "连接灵心";
-  sdkButton.title = connected ? "断开 AgentSDK" : "仅连接 AgentSDK，不启用语音带路";
-  button.disabled = switchingVoice || switchingChat || (!enabled && (busy || !isCurrentMap() || Boolean(snapshot?.warning)));
-  button.setAttribute("aria-pressed", String(enabled));
-  button.textContent = switchingVoice ? "处理中…" : enabled ? "关闭语音带路" : "开启语音带路";
-  button.title = enabled ? "关闭语音接收，已开始的导航请用取消导航停止" : "读取当前地图后开启";
-  $("voice-panel").hidden = !connected;
-  if (!connected) return;
-  const chat = voiceSession.deepseek;
-  $("voice-panel").dataset.online = String(voiceSession.online);
-  const mode = chat?.enabled ? "仅问答，未开启带路" : "仅连接，不接收对话";
-  const label = voiceSession.connection_only ? voiceSession.message + " · " + mode :
-    voiceSession.message + " · " + voiceSession.map_name + " · " + new URL(voiceSession.address).host;
-  if ($("voice-state").textContent !== label) $("voice-state").textContent = label;
-  const toggle = $("chat-toggle");
-  toggle.hidden = !chat?.available;
-  toggle.disabled = switchingVoice || switchingChat;
-  toggle.setAttribute("aria-pressed", String(Boolean(chat?.enabled)));
-  toggle.textContent = chat?.enabled ? "关闭 DeepSeek 问答" : "开启 DeepSeek 问答";
-  toggle.title = "开启后，普通问题的识别文字将发给 DeepSeek";
-  $("chat-error").textContent = chat?.error || "";
-  $("voice-heard").textContent = voiceSession.heard ? "听到「" + voiceSession.heard + "」" : "";
-  $("voice-reply").textContent = chat?.busy ? "DeepSeek 正在回答…" : voiceSession.reply;
+function setSwitch(id, checked, disabled) {
+  $(id).setAttribute("aria-checked", String(Boolean(checked)));
+  $(id).disabled = Boolean(disabled);
 }
 
-$("chat-toggle").addEventListener("click", async () => {
-  if (switchingVoice || switchingChat || !voiceSession?.deepseek?.available) return;
-  switchingChat = true;
-  $("error").hidden = true;
+async function checkChat() {
+  if (checkingChat || $("settings-panel").hidden || !voiceSession?.deepseek?.enabled) return;
+  checkingChat = true;
   renderVoice();
   try {
-    voiceSession = await request("/api/voice/chat", {enabled: !voiceSession.deepseek.enabled});
+    const previous = voiceSession;
+    const result = await request("/api/voice/check", {});
+    if (!switchingVoice && voiceSession === previous) voiceSession = result;
   } catch (error) {
-    $("error").textContent = error.message;
-    $("error").hidden = false;
+    voiceError = error.message;
   } finally {
-    switchingChat = false;
+    checkingChat = false;
     renderVoice();
     schedulePoll(0);
   }
-});
+}
 
-async function switchVoice(action) {
-  if (switchingVoice || switchingChat || (action === "start" && !isCurrentMap())) return;
+function renderVoice() {
+  const sdk = voiceSession;
+  const connected = Boolean(sdk?.enabled);
+  const guiding = connected && !sdk.connection_only;
+  const chat = connected && sdk.deepseek;
+  const ready = isCurrentMap() && !snapshot.warning;
+  const waiting = connected && !guiding && sdk.auto_guide;
+  const blocked = switchingVoice || busy;
+  setSwitch("sdk-toggle", connected, blocked);
+  setSwitch("chat-toggle", chat?.enabled, blocked || !chat?.available);
+  setSwitch("voice-toggle", guiding || (waiting && !ready), blocked || !connected || (!guiding && !waiting && !ready));
+
+  if (!connected) setStatus("voice-state", "", switchingVoice ? "连接中" : "未连接");
+  else if (sdk.authenticated) setStatus("voice-state", "online", sdk.online ? "智能体在线" : "已连接 · 待上线");
+  else if (sdk.message === "正在连接灵心") setStatus("voice-state", "", "连接中");
+  else setStatus("voice-state", "error", "连接异常");
+
+  if (!connected) setStatus("chat-state", "", "未连接");
+  else if (!chat?.available) setStatus("chat-state", "", "未配置");
+  else if (!chat.enabled) setStatus("chat-state", "", "已关闭");
+  else if (chat.busy) setStatus("chat-state", "online", "回答中");
+  else if (checkingChat) setStatus("chat-state", "", "检查中");
+  else if (chat.probe_error) setStatus("chat-state", "error", "连接失败");
+  else if (chat.verified) setStatus("chat-state", "online", "已连接");
+  else if (chat.error) setStatus("chat-state", "error", "请求失败");
+  else setStatus("chat-state", "", "已开启 · 待验证");
+
+  if (guiding) setStatus("guide-mode", sdk.online ? "online" : "", sdk.online ? "已开启" : "等待上线");
+  else if (waiting && !ready) setStatus("guide-mode", "", "等待读图");
+  else setStatus("guide-mode", "", "已关闭");
+
+  const sameMap = ready && sdk?.address === snapshot.address && sdk.map_id === snapshot.id;
+  $("voice-detail").textContent = guiding ? (sameMap ? "带路地图 · " : "仍绑定原地图 · ") +
+    sdk.map_name + " / " + new URL(sdk.address).host : "";
+  $("voice-error").textContent = [voiceError, connected && !sdk.authenticated && sdk.message !== "正在连接灵心" && sdk.message,
+    chat?.probe_error || (chat?.error && "上次问答 · " + chat.error)].filter(Boolean).join(" · ");
+}
+
+function autoStartGuide() {
+  if (!busy && isCurrentMap() && !snapshot.warning && voiceSession?.enabled &&
+      voiceSession.connection_only && voiceSession.auto_guide) {
+    return switchVoice("start", {address: mapAddress, map_id: snapshot.id, automatic: true});
+  }
+}
+
+async function switchVoice(action, data = {}) {
+  if (switchingVoice) return;
   switchingVoice = true;
-  $("error").hidden = true;
+  voiceError = "";
   renderVoice();
   try {
-    const data = action === "start" ? {address: mapAddress, map_id: snapshot.id} : {};
     voiceSession = await request("/api/voice/" + action, data);
   } catch (error) {
-    $("error").textContent = error.message;
-    $("error").hidden = false;
+    voiceError = error.message;
   } finally {
     switchingVoice = false;
     renderVoice();
     schedulePoll(0);
   }
+  if (!voiceError && (action === "connect" || action === "chat")) checkChat();
+  if (action === "connect" && !voiceError) return autoStartGuide();
 }
 
 $("sdk-toggle").addEventListener("click", () => switchVoice(voiceSession?.enabled ? "stop" : "connect"));
-$("voice-toggle").addEventListener("click", () =>
-  switchVoice(voiceSession?.enabled && !voiceSession.connection_only ? "stop" : "start"));
+$("chat-toggle").addEventListener("click", () => switchVoice("chat", {enabled: !voiceSession.deepseek.enabled}));
+$("voice-toggle").addEventListener("click", () => {
+  if ($("voice-toggle").getAttribute("aria-checked") === "true") switchVoice("unguided");
+  else if (isCurrentMap() && !snapshot.warning) switchVoice("start", {address: mapAddress, map_id: snapshot.id});
+});
 
 function renderNavigation() {
   renderVoice();
@@ -540,7 +587,7 @@ async function pollNavigation() {
     guideTask = result.guide;
     touring.live = result.tour;
     touring.supported = result.guide_version >= 4;
-    if (!switchingVoice && !switchingChat && voiceSession === previousVoice) voiceSession = result.voice;
+    if (!switchingVoice && voiceSession === previousVoice) voiceSession = result.voice;
     navPollError = "";
   } catch (error) {
     if (revision !== navRevision || navigationBusy) return;
@@ -592,9 +639,9 @@ $("nav-review").addEventListener("click", () => {
   sendNavigation("review", {});
 });
 
-$("sample").addEventListener("click", loadSample);
 document.addEventListener("DOMContentLoaded", async () => {
   if (await pollNavigation() === "redirect") return;
-  if (new URLSearchParams(location.search).get("live") === "1") $("device").requestSubmit();
-  else loadSample();
+  if (new URLSearchParams(location.search).get("live") === "0") return loadSample();
+  if (!voiceSession?.enabled && !navPollError) switchVoice("connect");
+  $("device").requestSubmit();
 });

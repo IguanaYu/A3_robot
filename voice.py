@@ -88,22 +88,9 @@ def load_settings(path):
 
 
 class VoiceSession:
-    """One explicitly enabled connection. Never queue a destination for a later trip."""
+    """One SDK connection with optional map-bound guidance."""
 
     def __init__(self, address, snapshot, handler, *, chat_client=None):
-        self.address = address
-        self.connection_only = snapshot is None
-        self.map_id = self.map_name = self.size = None
-        self.points = []
-        if not self.connection_only:
-            self.map_id = snapshot["id"]
-            self.map_name = snapshot["name"]
-            self.size = snapshot["width"], snapshot["height"]
-            self.points = [p for p in snapshot["points"] if p["type"] in POINT_TYPES]
-            if not self.points or snapshot.get("warning"):
-                raise NavigationError("未读到可导航点位，请重新读取当前地图。")
-        self.point_keys = {point_key(p["name"]) for p in self.points}
-        self.handler = handler
         self.sdk = None
         self.lock = Lock()
         self.closed = False
@@ -115,14 +102,38 @@ class VoiceSession:
         self.pending_agent = None
         self.cancelling = False
         self.chat_client = chat_client
-        self.chat_enabled = False
+        self.chat_enabled = chat_client is not None
         self.chat_error = ""
+        self.chat_verified = False
+        self.probe_error = ""
         self.questions = {}
         self.chat_slots = BoundedSemaphore(2)
         self.heard = self.reply = ""
         self.message = "正在连接灵心"
         self.gateway_error = ""
         self.started = time.monotonic()
+        self.set_guidance(address, snapshot, handler, automatic=True)
+
+    def set_guidance(self, address=None, snapshot=None, handler=None, *, automatic=False):
+        """Change the map binding without interrupting the SDK or ongoing answers."""
+        points = []
+        if snapshot is not None:
+            points = [p for p in snapshot["points"] if p["type"] in POINT_TYPES]
+            if not points or snapshot.get("warning"):
+                raise NavigationError("未读到可导航点位，请重新读取当前地图。")
+        with self.lock:
+            if self.pending is not None or self.cancelling:
+                raise NavigationError("正在处理语音导航指令，请稍后重试。")
+            self.address, self.handler = address, handler
+            self.connection_only = snapshot is None
+            self.auto_guide = automatic or not self.connection_only
+            self.map_id = snapshot["id"] if snapshot else None
+            self.map_name = snapshot["name"] if snapshot else None
+            self.size = (snapshot["width"], snapshot["height"]) if snapshot else None
+            self.points = points
+            self.point_keys = {point_key(p["name"]) for p in points}
+            if self.online_agents:
+                self.message = "灵心已连接，智能体在线" if self.connection_only else "语音带路已开启"
 
     def status(self):
         with self.lock:
@@ -132,12 +143,28 @@ class VoiceSession:
             elif message == "正在连接灵心" and time.monotonic() - self.started > 15:
                 message = "连接超时，请核对网络和灵心凭据"
             return {"enabled": not self.closed, "authenticated": self.authenticated,
-                    "connection_only": self.connection_only,
+                    "connection_only": self.connection_only, "auto_guide": self.auto_guide,
                     "online": bool(self.online_agents), "message": message, "address": self.address,
                     "map_id": self.map_id, "map_name": self.map_name,
                     "heard": self.heard, "reply": self.reply,
                     "deepseek": {"available": self.chat_client is not None, "enabled": self.chat_enabled,
-                                 "busy": bool(self.questions), "error": self.chat_error}}
+                                 "busy": bool(self.questions), "error": self.chat_error,
+                                 "verified": self.chat_verified, "probe_error": self.probe_error}}
+
+    def check_chat(self):
+        with self.lock:
+            if self.closed or not self.chat_enabled:
+                return
+        # Never hold the SDK callback lock during an HTTP request.
+        error = ""
+        try:
+            self.chat_client.check_connection()
+        except DeepSeekError as exc:
+            error = str(exc)
+        with self.lock:
+            if not self.closed and self.chat_enabled:
+                self.probe_error = error
+                self.chat_verified = not error
 
     def set_chat(self, enabled):
         with self.lock:
@@ -146,7 +173,8 @@ class VoiceSession:
             if enabled and self.chat_client is None:
                 raise NavigationError("未配置 DeepSeek API Key，请在本机配置后重新连接灵心。")
             self.chat_enabled = enabled
-            self.chat_error = ""
+            self.chat_error = self.probe_error = ""
+            self.chat_verified = False
             if not enabled:
                 self.questions.clear()
 
@@ -203,9 +231,9 @@ class VoiceSession:
             if len(self.seen) > 2048:
                 self.seen.popitem(last=False)
             action, key = parse(text, self.online_agents.get(agent_id, ""))
+            points = self.points  # A guide switch can replace this list before the reply.
             # A newer utterance supersedes only this agent's slow answer.
             self.questions.pop(agent_id, None)
-            self.chat_error = ""
             self.heard, self.reply = text[:120], ""
             abort = Event()
             if self.connection_only and action != "question":
@@ -248,10 +276,10 @@ class VoiceSession:
                 elif action == "offline":
                     reply = "尚未收到上线通知，暂时无法带路。"
                 elif action == "list":
-                    names = "、".join(p["name"] for p in self.points[:8])
+                    names = "、".join(p["name"] for p in points[:8])
                     reply = f"可以去{names}。"
                 elif action == "help":
-                    reply = f"请告诉我您想去哪个点位，例如{self.points[0]['name']}。"
+                    reply = f"请告诉我您想去哪个点位，例如{points[0]['name']}。"
                 elif action == "busy":
                     reply = "正在处理上一条指令，请稍候。"
                 else:
@@ -289,7 +317,9 @@ class VoiceSession:
                     if self.questions.get(agent_id) != event_id:
                         return
                     self.questions.pop(agent_id)
+                    self.probe_error = ""
                     self.chat_error = diagnostic
+                    self.chat_verified = not diagnostic
                 self.heard, self.reply = text[:120], reply
             try:
                 send(reply)

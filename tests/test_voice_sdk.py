@@ -27,6 +27,51 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("agent_id", settings)
 
 
+class GuidanceTests(unittest.TestCase):
+    def test_auto_start_respects_manual_switches_and_keeps_sdk(self):
+        import app
+
+        settings = dict(APP, robot_address="offline.invalid", deepseek={"api_key": "offline-key"})
+        robot_map = {"id": "23", "name": "展厅", "width": 100, "height": 80,
+                     "points": [{"name": "门口", "type": "NaviPointType_NAVI_POINT"}]}
+        with patch.object(app, "voice", None), patch.object(app, "load_settings", return_value=settings), \
+                patch.object(app.VoiceSession, "connect") as connect, patch.object(app.AimDKMap, "read") as read:
+            read.return_value = robot_map
+            auto = app.VoiceStart(address=settings["robot_address"], map_id="23", automatic=True)
+            self.assertTrue(app.connect_voice()["deepseek"]["enabled"])
+            app.voice.auth(0)
+            app.voice.robot_state("a3", True)
+            self.assertFalse(app.start_voice(auto)["connection_only"])
+            self.assertTrue(app.disable_guidance()["connection_only"])
+            self.assertTrue(app.voice_status()["deepseek"]["enabled"])
+            self.assertTrue(app.start_voice(auto)["connection_only"])
+            read.assert_called_once()
+            app.toggle_chat(app.ChatControl(enabled=False))
+            result = app.start_voice(auto.model_copy(update={"automatic": False}))
+            self.assertFalse(result["connection_only"])
+            self.assertTrue(result["online"])
+            self.assertFalse(result["deepseek"]["enabled"])
+            connect.assert_called_once()
+            app.stop_voice()
+            self.assertFalse(app.start_voice(auto)["enabled"])
+
+    def test_wrong_robot_or_changed_map_does_not_enable_motion(self):
+        import app
+
+        settings = dict(APP, robot_address="offline.invalid", deepseek=None)
+        with patch.object(app, "voice", None), patch.object(app, "load_settings", return_value=settings), \
+                patch.object(app.VoiceSession, "connect"), patch.object(app.AimDKMap, "read") as read:
+            app.connect_voice()
+            with self.assertRaises(app.NavigationError):
+                app.start_voice(app.VoiceStart(address="other.invalid", map_id="23", automatic=True))
+            read.assert_not_called()
+            read.return_value = {"id": "24"}
+            with self.assertRaises(app.NavigationError):
+                app.start_voice(app.VoiceStart(address="offline.invalid", map_id="23", automatic=True))
+            self.assertTrue(app.voice_status()["connection_only"])
+            app.stop_voice()
+
+
 @unittest.skipIf(AgentSdk is None, "Install the training AgentSDK wheel for router tests")
 class TrainingSdkTests(unittest.TestCase):
     def test_web_debug_uses_reported_id_and_original_response(self):
@@ -40,7 +85,7 @@ class TrainingSdkTests(unittest.TestCase):
             try:
                 sdk = app.voice.sdk
                 sdk.on_auth_state(0, "ok")
-                app.toggle_chat(app.ChatControl(enabled=True))
+                self.assertTrue(app.voice_status()["deepseek"]["enabled"])
                 frames = Queue()
                 wire = Mock()
                 wire.send_text.side_effect = lambda agent, event, data, log: frames.put(json.loads(data))

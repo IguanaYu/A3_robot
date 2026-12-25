@@ -57,21 +57,25 @@ class VoiceChatTests(unittest.TestCase):
     def say(self, text, event="a"):
         self.session.receive("a3", event, text, self.replies.put)
 
-    def test_no_key_and_default_off(self):
+    def test_no_key_and_explicit_disable(self):
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
             self.assertIsNone(DeepSeekClient.from_config(None))
             self.assertIsNone(DeepSeekClient.from_config({"api_key": " "}))
         empty = VoiceSession("http://offline.invalid", MAP, self.handler)
         with self.assertRaises(NavigationError):
             empty.set_chat(True)
+        self.assertFalse(empty.status()["deepseek"]["enabled"])
+        self.session.set_chat(False)
         self.say("你是谁")
         self.assertIn("点位", self.replies.get(timeout=2))
         self.assertEqual(self.requests, [])
 
     def test_question_is_single_turn_and_text_only(self):
-        self.session.set_chat(True)
+        self.assertTrue(self.session.status()["deepseek"]["enabled"])
+        self.assertFalse(self.session.status()["deepseek"]["verified"])
         self.say("你是谁")
         self.assertEqual(self.replies.get(timeout=2), "我是 A3。")
+        self.assertTrue(self.session.status()["deepseek"]["verified"])
         self.say("重复回调")
         self.assertEqual(len(self.requests), 1)
         req = self.requests[0]
@@ -85,16 +89,13 @@ class VoiceChatTests(unittest.TestCase):
         self.assertNotIn("test-only", json.dumps(self.session.status()))
         self.handler.assert_not_called()
 
-    def test_chat_without_map_requires_opt_in_and_never_dispatches_motion(self):
+    def test_chat_without_map_defaults_on_and_never_dispatches_motion(self):
         client = self.session.chat_client
         self.session.close()
         self.session = VoiceSession(None, None, self.handler, chat_client=client)
         self.session.auth(0)
         self.session.robot_state("a3", True)
-        self.say("你是谁", "off")
-        self.assertTrue(self.replies.empty())
-        self.assertFalse(self.threads)
-        self.session.set_chat(True)
+        self.assertTrue(self.session.status()["deepseek"]["enabled"])
         self.assertTrue(self.session.status()["connection_only"])
         self.say("你是谁")
         self.assertEqual(self.replies.get(timeout=2), "我是 A3。")
@@ -156,9 +157,29 @@ class VoiceChatTests(unittest.TestCase):
         self.say("你好")
         self.assertIn("暂时", self.replies.get(timeout=2))
         self.assertIn("超时", self.session.status()["deepseek"]["error"])
+        self.assertFalse(self.session.status()["deepseek"]["verified"])
         self.assertNotIn("private value", json.dumps(self.session.status()))
         self.say("去导航点一", "b")
         self.assertEqual(self.replies.get(timeout=2), "已处理本机指令")
+
+    def test_status_checks_the_models_endpoint_without_chat_or_navigation(self):
+        self.answer = lambda: httpx.Response(200, json={"data": [{"id": "deepseek-flash"}]})
+        self.session.check_chat()
+        self.assertTrue(self.session.status()["deepseek"]["verified"])
+        req, = self.requests
+        self.assertEqual(req.method, "GET")
+        self.assertEqual(str(req.url), "https://api.deepseek.com/models")
+        self.assertEqual(req.content, b"")
+        self.answer = lambda: httpx.Response(401, text="sensitive response")
+        self.session.check_chat()
+        status = self.session.status()["deepseek"]
+        self.assertFalse(status["verified"])
+        self.assertIn("密钥无效", status["probe_error"])
+        self.assertNotIn("sensitive", str(status))
+        self.session.set_chat(False)
+        self.session.check_chat()
+        self.assertEqual(len(self.requests), 2)
+        self.handler.assert_not_called()
 
     def test_bad_payloads_and_http_errors(self):
         for bad in (httpx.Response(401, text="secret-data"), httpx.Response(200, text="not JSON"),

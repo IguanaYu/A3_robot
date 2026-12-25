@@ -193,7 +193,7 @@ function renderStation() {
 
 function renderLibrary() {
   const programs = programList();
-  const active = onTourMap() && !touring.live.active;
+  const active = onTourMap() && !atEnd(touring.live);
   const blocked = tourBlocked() || isRunningOther() || touring.live?.active;
   const cards = programs.map((program,i)=>{
     const count = program.stops.reduce((n,s)=>n+s.plan.parts.length,0);
@@ -289,7 +289,7 @@ function paintRoute(edit,play) {
   if (edit||play) {
     const missing = list.some(({point})=>point.u===null || !mapPoint(point.id));
     tourText("tour-legend",(play?'<span class="past">已讲</span><span class="now">当前</span><span>待讲</span><span class="skip">跳过</span>':'')+
-      '<span class="choose">选中</span><b class="pose-key">➤ 机位</b><small>圆点为站序 · 虚线表示讲解顺序</small>'+
+      '<span class="choose">选中</span><b class="pose-key">➤ 机位</b>'+
       (missing?'<small class="warn">部分站点无法标记，请展开点位列表核对。</small>':'')+
       (edit&&!order?list.flatMap((s,i)=>!mapPoint(s.point.id)?[tourButton("visit:"+i,"第 "+(i+1)+" 站已失效，点此移除或核对","link danger")]:[]).join(""):""));
   }
@@ -387,15 +387,11 @@ function renderTour() {
     b.setAttribute("aria-pressed",String(selected));
     b.disabled=touring.busy || busy;
   });
-  $("device").hidden=Boolean((play||edit||lib) && isCurrentMap());
-  const bound=live && !play && (!lib || live.active || !onTourMap());
-  $("tour-banner").hidden=!bound;
-  if (bound) {
-    const hint=onTourMap() ? "" : " · "+safe(live.address)+" / 地图 "+safe(live.map_id);
-    tourText("tour-banner",`<div><b>${safe(live.program.name)} · ${tourPhase(live)}</b>　${mainLabel(live)}${hint}
-      ${live.message?"<p>"+safe(live.message)+"</p>":""}</div><div class="tour-row">${onTourMap()?tourButton("console","打开播放台"):""}
-      ${live.active?tourButton("pause","暂停节目","button stop",touring.busy):""}</div>`);
-  }
+  $("task-dot").hidden = !(live?.active || guideTask?.active || navigationTask?.active);
+  $("tour-pause").hidden = !live?.active || play;
+  $("tour-pause").disabled = touring.busy;
+  $("tour-error").hidden = play || live?.phase !== "error";
+  if (!$("tour-error").hidden) $("tour-error").textContent = live.message || "节目已中断，请打开播放台核对。";
   $("workspace").hidden=lib;
   $("tour-heading").hidden=!(edit||play||lib);
   $("tour-library").hidden=!lib;
@@ -520,7 +516,7 @@ document.addEventListener("click",async event=>{
   switch (action) {
     case "map": if(touring.page!=="map") openTourPage("map"); return;
     case "library": return openTourPage("library");
-    case "manage": return openTourPage(onTourMap()&&touring.page!=="play"?"play":"library");
+    case "manage": return openTourPage(onTourMap()&&!atEnd(live)&&touring.page!=="play"?"play":"library");
     case "console": return openTourPage("play");
     case "compose":
       if (touring.page==="compose") return;

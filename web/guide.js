@@ -237,11 +237,8 @@ function renderGuideControls() {
     $("try-station").disabled = locked || !draft.plan.parts.some(filled);
     $("save-guide").disabled = blocked;
   }
-  $("live-guide").hidden = !active && guideTask?.phase !== "error";
-  if ($("live-guide").hidden) return;
-  $("guide-state").textContent = `${guideTask.name} · ${guideTask.message}`;
-  $("channel-state").textContent = [guideTask.voice, guideTask.motion, guideTask.face].filter(Boolean).join(" · ");
-  $("live-guide").classList.toggle("warn", guideTask.phase === "error");
+  $("live-guide").hidden = guideTask?.phase !== "error";
+  if (!$("live-guide").hidden) $("live-guide").textContent = guideTask.name + " · " + guideTask.message;
   $("guide-stop").hidden = !active;
   $("guide-stop").textContent = navigationTask?.active ? "只停止讲解" : "停止讲解";
   $("guide-stop").disabled = guideBusy;
@@ -256,8 +253,6 @@ async function guideCommand(path, payload) {
   renderNavigation();
   try {
     guideTask = await request("/api/guide/" + path, payload);
-    $("live-guide").hidden = false;
-    $("live-guide").scrollIntoView({block:"nearest"});
   } catch (error) {
     $("error").textContent = error.message;
     $("error").hidden = false;

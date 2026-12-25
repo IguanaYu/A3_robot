@@ -24,7 +24,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
 }
 
 .page { width: min(1504px, 100%); margin-inline: auto; padding: 32px clamp(16px, 3.5vw, 54px) 40px; }
-.page-header, .brand, .toolbar, .toolbar-actions, .panel-header, .map-controls { display: flex; align-items: center; }
+.page-header, .brand, .toolbar-actions, .panel-header, .map-controls { display: flex; align-items: center; }
 .page-header { justify-content: space-between; gap: 14px; margin: 0 0 28px; }
 .brand { gap: 14px; min-width: 0; }
 .monogram {
@@ -45,12 +45,9 @@ h2 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 .connection[data-state="error"], .source[data-state="stale"] { background: #fbe8e5; color: #89342c; }
 .source[data-state="sample"] { background: var(--amber-bg); color: var(--amber); }
 
-.toolbar, .panel { background: #fbfdfb; border: 1px solid var(--border); border-radius: 15px; }
-.toolbar { justify-content: space-between; align-items: end; gap: 12px; padding: 16px; margin-bottom: 18px; }
+.panel { background: #fbfdfb; border: 1px solid var(--border); border-radius: 15px; }
 .toolbar-actions { gap: 8px; }
-.device-address { flex: 0 1 400px; min-width: 0; }
-.device-address label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
-.device-address input {
+#address {
   width: 100%; height: 40px; background: #fff; border: 1px solid #cbd8ce; color: #20372a;
   border-radius: 8px; padding: 0 11px; font: 14px Consolas, monospace;
 }
@@ -141,7 +138,6 @@ h2 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 .point-name { display: block; overflow-wrap: anywhere; font-weight: 650; font-size: 14px; }
 .points-status { padding: 0 17px; margin: 16px 0 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .points-footer { border-top: 1px solid var(--border); padding: 12px; }
-.sample-button { width: 100%; }
 .navigation-panel { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--border); }
 .nav-target, .nav-status { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .nav-target { color: var(--muted); }
@@ -161,8 +157,6 @@ h2 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
   .monogram { width: 43px; height: 43px; font-size: 17px; }
   .page-header { margin-bottom: 18px; }
   .brand { gap: 9px; }
-  .toolbar { flex-direction: column; align-items: stretch; }
-  .device-address { flex: auto; }
   .toolbar-actions .button { flex: 1; padding-inline: 5px; }
   .panel-header { min-height: 60px; }
 }
