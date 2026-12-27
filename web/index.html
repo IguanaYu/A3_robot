@@ -7,10 +7,14 @@
   <title>A3U 导览工作台</title>
   <link rel="stylesheet" href="/web/style.css?v=5">
   <link rel="stylesheet" href="/web/guide.css?v=5">
-  <link rel="stylesheet" href="/web/tour.css?v=5">
-  <script src="/web/map.js?v=5" defer></script>
-  <script src="/web/guide.js?v=5" defer></script>
-  <script src="/web/tour.js?v=5" defer></script>
+  <link rel="stylesheet" href="/web/tour.css?v=6">
+  <script src="/web/map.js?v=6" defer></script>
+  <script src="/web/guide.js?v=7" defer></script>
+  <script src="/web/tour.js?v=8" defer></script>
+  <link rel="stylesheet" href="/web/screens.css?v=2">
+  <link rel="stylesheet" href="/web/studio.css?v=4">
+  <script src="/web/screens.js?v=4" defer></script>
+  <script src="/web/studio.js?v=4" defer></script>
 </head>
 <body>
   <div class="page">
@@ -19,11 +23,13 @@
         <div class="monogram" aria-hidden="true">A3</div>
         <div>
           <h1>A3U 导览工作台</h1>
+          <small id="lab-badge" hidden style="color:#994c0b;font-weight:650">离线模拟 · 不连接设备</small>
         </div>
       </div>
       <nav class="tour-tabs" aria-label="工作区">
         <button data-tour="map" aria-pressed="true">地图与操控</button>
         <button data-tour="compose">节目编排</button>
+        <button id="screen-open" hidden>屏幕管理</button>
         <button data-tour="manage">节目管理与播放<span id="task-dot" role="img" aria-label="任务进行中" title="任务进行中" hidden></span></button>
       </nav>
       <div class="settings">
@@ -37,6 +43,10 @@
         </button>
         <section id="settings-panel" aria-labelledby="settings-title" hidden>
           <h2 id="settings-title">机器人状态与设置</h2>
+          <div class="setting-row" id="screen-settings" hidden>
+            <strong>展厅屏幕</strong><span id="screen-mode-label" class="connection"></span>
+            <button type="button" class="link" id="screen-config">连接设置</button>
+          </div>
           <div class="setting-row">
             <strong>灵心</strong>
             <span id="voice-state" class="connection" role="status">未连接</span>
@@ -113,6 +123,7 @@
             </div>
           </div>
           <div id="tour-legend" hidden></div>
+          <div id="route-stops" hidden></div>
           <header class="panel-header roster-header">
             <h2 id="points-heading">地图点位</h2>
             <span id="point-count" class="count">0</span>
@@ -121,7 +132,9 @@
           <ul id="point-list" class="point-list"></ul>
         </section>
 
+        <section id="script-panel" class="panel" aria-label="按页面分组的讲稿" hidden></section>
         <aside id="tour-side" class="panel" hidden></aside>
+        <aside id="play-screen" class="panel" aria-label="段落播放和屏幕联动" hidden></aside>
         <aside id="point-panel" class="panel points-panel" aria-label="点位讲解和导航">
           <header class="panel-header">
             <h2 id="guide-name">选择地图点位</h2>
@@ -144,6 +157,14 @@
               </div>
               <p id="assets" class="hint warn" role="alert" hidden></p>
               <div id="tracks"></div>
+              <div id="screen-fields" hidden>
+                <div class="media-fields">
+                  <label>联动屏幕<select id="display-screen"></select></label>
+                  <label>目标页面<select id="display-page"></select></label>
+                </div>
+                <div id="display-caption" hidden></div>
+                <img id="display-photo" alt="导入的页面参考图，非实时" hidden>
+              </div>
               <div class="guide-row">
                 <div><button class="link" id="earlier">前移</button><button class="link" id="later">后移</button></div>
                 <button class="link danger" id="remove-part">删除本段</button>

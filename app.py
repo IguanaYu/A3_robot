@@ -10,7 +10,7 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from aimdk_map import AimDKMap, MapError, map_id, map_image, map_points
 from deepseek_client import DeepSeekClient
@@ -19,6 +19,7 @@ from navigation import Navigation, NavigationError
 from guide import GuideRun, GuideStore, Plan, Point, Segment, resolve, resources
 from voice import VoiceSession, load_settings
 from tour import Program, ProgramStore, Station, TourController
+from screens import Binding, Catalog
 
 
 ROOT = Path(__file__).resolve().parent
@@ -119,6 +120,7 @@ class TourCommand(ProgramRef):
     session_id: str = ""
     version: str = ""
     index: int | None = None
+    part: int | None = Field(default=None, strict=True, ge=0)
     point: Point | None = None
 
 
@@ -194,6 +196,7 @@ def read_task():
         task = navigation.task if tour.active or (run and run.status["active"]) else navigation.read()
         session = voice
         return {"task": task, "guide": run.status if run else None, "guide_version": 4, "tour": tour.status(),
+                "offline": getattr(app.state, "offline", False),
                 "voice": session.status() if session else None}
 
 
@@ -462,12 +465,52 @@ async def storage_error(request, exc):
     return JSONResponse({"detail": "本机文件写入失败，请检查目录权限和磁盘空间。"}, status_code=500)
 
 
+@app.get("/api/screens")
+def screen_catalog():
+    return tour.screens.catalog
+
+
+@app.post("/api/screens/save")
+def save_screen_catalog(catalog: Catalog):
+    with dispatch:
+        if tour.active:
+            raise NavigationError("请暂停节目再修改屏幕连接。")
+        programs.check_removed_pages(tour.screens.catalog, catalog)
+        return tour.screens.save(catalog)
+
+
+@app.post("/api/screens/trial")
+def trial_screen_page(target: Binding):
+    with dispatch:
+        if tour.active:
+            raise NavigationError("节目播放期间不能试切。")
+        return {"state": "sent", "label": tour.screens.catalog.send(target)}
+
+
+class ScreenApproval(BaseModel):
+    token: str
+
+
+@app.post("/api/screens/confirm")
+def approve_screen(approval: ScreenApproval):
+    with dispatch:
+        run = tour.run
+        event = (run.status.get("display") if run else None) or {}
+        if (not tour.active or tour.pending or not event.get("waiting")
+                or event["token"] != approval.token or run.display_confirmed.is_set()):
+            raise NavigationError("节目进度已变化，请核对当前屏幕。")
+        run.display_confirmed.set()
+        return {"confirmed": True}
+
+
 @app.post("/api/tour/save")
 def save_program(device: ProgramSave):
     address, active_map, program = device.url(), map_id(device.map_id), device.program
     with device.client() as client:
         program.validate_robot(AimDKMap(client), active_map)
-    items = programs.change(address, active_map, program.id, program.revision, program)
+    with dispatch:
+        tour.screens.catalog.check_program(program)
+        items = programs.change(address, active_map, program.id, program.revision, program)
     return {"programs": items, "id": program.id}
 
 
@@ -486,15 +529,16 @@ def control_tour(command: TourCommand):
         if action == "load":
             ensure_available()
             program = programs.get(address, active_map, command.program_id, command.revision)
+            tour.screens.catalog.check_program(program)
             tour.load(address, active_map, program)
         else:
             if not tour.live or (address, active_map) != (tour.live.address, tour.live.map_id):
                 raise NavigationError("当前场次绑定了其他设备或地图，请重新读图。")
-            if not tour.active and action not in {"stop", "pause", "end_single", "mark"}:
+            if not tour.active and action not in {"stop", "pause", "end_single", "mark", "skip_part", "restore_part"}:
                 ensure_available()
             extra = None
             if command.point:
-                if action != "single" or command.index is not None:
+                if action not in {"single", "play_part"} or command.index is not None:
                     raise NavigationError("请选择单个插播点。")
                 point = command.point
                 record = guides.read(address, active_map).get(point.id)
@@ -504,7 +548,7 @@ def control_tour(command: TourCommand):
                 extra = Station(**record)
                 if not (extra.plan.travelText or extra.plan.parts):
                     raise NavigationError("这个点位尚未配置默认讲解。")
-            tour.control(action, command.index, extra)
+            tour.control(action, command.index, extra, command.part)
         if tour.active:
             current = None
         return {"tour": tour.status(), "task": navigation.task}

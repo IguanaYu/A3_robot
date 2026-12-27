@@ -114,7 +114,7 @@ function pickTourPoint(point, index) {
   if (edit) {
     touring.index = i;
     travelMode = false;
-  } else touring.pick = {i,point};
+  } else touring.pick = {i,point,part:0};
   notifyTour();
   return false;
 }
@@ -211,6 +211,8 @@ function renderLibrary() {
 }
 
 function tourPhase(live) {
+  if (!live.switching && live.guide?.display?.waiting) return "等待核对画面";
+  if (!live.switching && live.guide?.phase==="display") return "正在切页";
   const states = {ready:"待出发", playing:"播放中", paused:"已暂停", waiting:"等待继续",
     error:"已中断", ended:"已结束", finished:"已完成"};
   return live.switching ? "正在确认停止" : states[live.phase];
@@ -295,82 +297,21 @@ function paintRoute(edit,play) {
   }
 }
 
-function tourPanel(head, body, foot) {
-  tourText("tour-side",`<div class="tour-head">${head}</div><div class="tour-details">${body}</div><div class="tour-foot">${foot}</div>`);
-}
-
-function renderTarget(live,blocked) {
-  const {point,i} = touring.pick;
-  const target = live.program.stops[i], next=live.program.stops[i+1];
-  const saved = snapshot.guides[point.id];
-  const valid = target || (saved && samePoint(point,saved.point) && hasGuide(saved.plan));
-  const plan = target?.plan || saved?.plan;
-  const pick = (cmd,name,help,primary=false)=>tourButton(cmd,`<b>${name}</b><small>${help}</small>`,
-    "button choose-action"+(primary?" primary":""),blocked);
-  tourPanel(`<div class="tour-row spread"><b>${target?"第 "+(i+1)+" 站":"节目外点位"}</b>
-    ${tourButton("unpick","← 返回进度","link")}</div><h2>${safe(point.name)}</h2>${repeatedStops(live.program.stops,point,i)}`,
-    valid?`<p class="hint">${plan.travelText?"有途中引导语":"途中静默"} · 到点 ${plan.parts.length} 段讲解</p>
-      ${target?pick("jump","从本站继续播放","前往并讲解，"+(next?"随后去"+safe(next.point.name):"随后结束主线"),true):""}
-      ${pick("single","单独讲解本站","保留主线进度，前往并讲解，讲完原地等候")}
-      ${target?pick("mark","设为续讲点","调整主线进度并暂停，暂不出发"):""}
-      <details><summary>查看本站台词</summary><p>途中 · ${safe(plan.travelText||"静默")}</p>
-      ${plan.parts.map((a,k)=>`<p>${k+1} · ${safe(a.text||"仅动作或表情")}</p>`).join("")}</details>`:
-      "请先在「地图与操控」保存这个点位的默认讲解。",
-    `<b>${tourPhase(live)}</b>　主线 · ${mainLabel(live)}`);
-}
-
 function renderConsole(live) {
-  const {single,program,phase,guide,main,active,switching} = live;
+  const {single,program,phase,main,active,switching} = live;
   const cursor=liveCursor(live), current=liveStop(live), stopList=program.stops;
   const end=atEnd(live), wait=phase==="waiting", label=tourPhase(live);
   const busyStop=touring.busy || switching;
   const blocked=tourBlocked() || switching || isRunningOther() || Boolean(navPollError);
-  const task=navigationTask?.source==="tour" && navigationTask.active ? navigationTask:null;
-  const badge=`<span class="show-state ${active?"playing":""}">${label}</span>`;
   const action=active?"pause":end?"restart":"resume";
   const caption=active?"暂停":end?"从头播放":wait?"继续主线":single?"继续插播":phase==="ready"?"开始播放":"继续播放";
   const moveButton = tourButton(action,caption,"button primary play-button",active?touring.busy:blocked);
-  const navLabel = task ? safe(task.message)+(task.remaining!==null?" 剩余 "+task.remaining.toFixed(1)+" m":"") : "";
-  const feedback = guide ? [guide.message,guide.voice,guide.motion,guide.face].filter(Boolean).map(safe).join(" · ") : "";
   tourText("tour-transport",`<div><b>${single?"插播":"主线"} · ${safe(current.point.name)}</b>
-    <p class="hint">${label} · ${end?"本次播放结束":wait?"等待操作员继续":partLabel(cursor.part)}</p></div>
+    <p class="hint">${label} · ${end?"本次播放结束":phase==="ready"?"第 "+(main.index+1)+" 站":partLabel(cursor.part)}</p></div>
     <div class="tour-row">${tourButton("prev","上一站","button",blocked||end||single||!main.index)}${moveButton}
     ${tourButton("next","下一站","button",blocked||end||single||main.index>=stopList.length-1)}</div>
     <div class="tour-row">${single?tourButton("end_single","结束插播","button",busyStop):""}
     ${tourButton("stop","结束节目","button stop",end||touring.busy)}</div>`);
-  if (touring.pick) return renderTarget(live,blocked);
-  if (end || wait) {
-    tourPanel(`${badge}<h2>${wait?"插播已结束":safe(live.message)}</h2>`,
-      wait?`<div class="tour-note">主线已保留<br><b>${mainLabel(live)}</b><br>继续时先前往原点位，再从断点接着讲。</div>${moveButton}`:
-      `<p>已讲 ${live.history.filter(v=>v==="done").length} 站，跳过 ${live.history.filter(v=>v==="skipped").length} 站。</p>`,
-      wait?"也可以在地图上选择其他点位继续插播。":tourButton("library","返回节目库","link"));
-    return;
-  }
-  const part=cursor.part, travel=part===null || guide?.phase==="travel";
-  const plan=current.plan, next=stopList[main.index+1];
-  const head=`<div class="tour-row spread"><div>${badge}　${single?"临时插播":"第 "+(main.index+1)+" / "+stopList.length+" 站"}</div>
-      ${tourButton("locate","定位目标","link")}</div><h2>${safe(current.point.name)}</h2>
-      <div class="stage-line"><b class="${travel?"current":""}">${travel?"①":"✓"} 前往途中</b><i></i>
-      <b class="${travel?"":"current"}">② 到点讲解</b></div>`;
-  let body=(single?`<p class="tour-note">主线保留在 ${mainLabel(live)}</p>`:"")+
-    (live.message?`<p class="tour-note">${safe(live.message)}</p>`:"");
-  if (travel) {
-    body+=`<h3>${cursor.travel_done?"继续前往目标":"途中引导语"}</h3>
-      <p class="talk">${cursor.travel_done?"已播过的途中语音将跳过。":safe(plan.travelText||"途中静默")}</p>
-      <p>${plan.parts.length?"到达并停稳后，从第 "+((part??0)+1)+" 段开始讲解。":"本站未设到点讲解。"}</p>`;
-  } else {
-    body+=`<div class="tour-row spread"><b>到点讲稿</b><span>第 ${part+1} / ${plan.parts.length} 段</span></div>
-      <div class="show-parts">${plan.parts.map((p,i)=>{
-        const assets=[p.motion,p.face].filter(Boolean).map(k=>safe(current.labels[k]||"已选资源")).join(" · ");
-        return tourButton("seek:"+i,`<b>${i<part?"✓":String(i+1).padStart(2,"0")}</b><span>${safe(p.text||"仅动作或表情")}${assets?"<small>"+assets+"</small>":""}</span>`,
-          "show-part"+(part===i?" current":""),blocked);
-      }).join("")}</div><div class="tour-row">
-      ${tourButton("seek:"+(part-1),"上一段","button",blocked||!part)}
-      ${tourButton("replay","重讲本段","button",blocked)}
-      ${tourButton("seek:"+(part+1),"下一段","button",blocked||part+1===plan.parts.length)}</div>`;
-  }
-  body+=`<p class="hint" role="status">${navLabel} ${feedback}</p>`;
-  tourPanel(head,body,single?"播完原地等候":`<div class="tour-row spread">下一站 <b>${next?safe(next.point.name):"节目结束"}</b></div>`);
 }
 
 function renderTour() {
@@ -390,13 +331,16 @@ function renderTour() {
   $("task-dot").hidden = !(live?.active || guideTask?.active || navigationTask?.active);
   $("tour-pause").hidden = !live?.active || play;
   $("tour-pause").disabled = touring.busy;
-  $("tour-error").hidden = play || live?.phase !== "error";
+  $("tour-error").hidden = live?.phase !== "error";
   if (!$("tour-error").hidden) $("tour-error").textContent = live.message || "节目已中断，请打开播放台核对。";
   $("workspace").hidden=lib;
   $("tour-heading").hidden=!(edit||play||lib);
   $("tour-library").hidden=!lib;
   $("tour-transport").hidden=!play;
   $("tour-side").hidden=!play;
+  $("script-panel").hidden=!edit;
+  $("play-screen").hidden=!play;
+  $("route-stops").hidden=!(edit||play);
   $("point-panel").hidden=Boolean(play);
   $("station-controls").hidden=!edit;
   $("tour-legend").hidden=!(edit||play);
@@ -429,6 +373,7 @@ function renderTour() {
     renderConsole(live);
   }
   if (snapshot) paintRoute(edit,play);
+  window.studio?.update(edit,play);
   if (edit||play) arrangeTourLabels();
 }
 
@@ -483,20 +428,22 @@ async function controlTour(action, index=null, program=null) {
   const data={...(emergency?{address:live.address,map_id:live.map_id}:tourDevice()),
     action, session_id:live?.id||"", version:live?.version||"", index};
   if (program) Object.assign(data,{program_id:program.id,revision:program.revision});
-  if (["mark","jump","single"].includes(action)) {
-    const {point,i}=touring.pick;
+  const editingSkip=action==="skip_part" || action==="restore_part";
+  if (["jump","single","play_part","start_part"].includes(action) || editingSkip) {
+    const {point,i,part}=studio.focus(live);
+    if(action.endsWith("_part"))data.part=part;
     if (i>=0) data.index=i;
-    else if (action==="single") Object.assign(data,{point, revision:snapshot.guides[point.id].revision});
+    else if (["single","play_part"].includes(action) && snapshot.guides[point.id])
+      Object.assign(data,{point, revision:snapshot.guides[point.id].revision});
     else return;
   }
   const result=await tourRequest(()=>request("/api/tour/control",data));
   if (!result) return;
   touring.live=result.tour;
   navigationTask=result.task;
-  touring.pick=null;
+  if (!editingSkip && !["pause","resume"].includes(action)) touring.pick=null;
   navError=navPollError="";
   if (action==="load") openTourPage("play");
-  if (action==="mark") notifyTour("续讲点已调整。确认现场后点「开始播放」。");
   renderNavigation();
 }
 
@@ -538,7 +485,7 @@ document.addEventListener("click",async event=>{
     case "unpick":touring.pick=null;break;
     case "visit":
       if (touring.page==="compose") selectStop(i);
-      else touring.pick={i,point:live.program.stops[i].point};
+      else touring.pick={i,point:live.program.stops[i].point,part:0};
       break;
     case "locate":{
       const p=liveStop(live).point;

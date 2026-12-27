@@ -1,4 +1,7 @@
 voice.local.json
+.offline/
+screens.local.json
+hall-results.jsonl
 __pycache__/
 .venv/
 

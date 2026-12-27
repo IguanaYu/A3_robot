@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from aimdk_map import AimDKMap, MapError
 from localization import read_torso_pose
 from navigation import ACCEPTED, FAILED, POINT_TYPES, STATE, TERMINAL, NavigationError
+from screens import Binding
 
 logger = logging.getLogger("uvicorn.error")
 TTS_STARTED = {"TTSStatusType_Begin", "TTSStatusType_Playing"}
@@ -30,6 +31,7 @@ class Cue(BaseModel):
 
 
 class Segment(BaseModel):
+    display: Binding | None = None
     text: str = ""
     motion: str = ""
     face: str = ""
@@ -44,6 +46,8 @@ class Plan(BaseModel):
         self.travelText = self.travelText.strip()
         for part in self.parts:
             part.text = part.text.strip()
+            if part.display and not (part.text or part.motion or part.face):
+                raise NavigationError("已关联屏幕的空段落需要补充讲稿、动作或表情，或解除关联。")
         self.parts = [part for part in self.parts if part.text or part.motion or part.face]
         return self
 
@@ -163,7 +167,7 @@ class GuideRun:
     """One immutable plan per mission. Only the worker issues playback commands."""
 
     def __init__(self, navigation, address, map_id, point, plan, assets, task_id=None,
-                 *, stop=None, checkpoint=None, first_part=0):
+                 *, stop=None, checkpoint=None, first_part=0, screens=None, only_part=False):
         self.navigation = navigation
         self.address = address
         self.map_id = map_id
@@ -174,6 +178,10 @@ class GuideRun:
         self.stop = stop or Event()
         self.checkpoint = checkpoint
         self.first_part = first_part
+        self.only_part = only_part
+        self.screens = screens
+        self.display_confirmed = Event()
+        self.last_display = None
         self.station_pose = None
         self.cleanup_error = ""
         self.trace = None
@@ -203,10 +211,11 @@ class GuideRun:
                     self.check()
                 # Detect stability on arrival, for motion previews, and after a motion.
                 settle = self.task_id is not None
-                for index in range(self.first_part, len(self.plan.parts)):
+                end = self.first_part + 1 if self.only_part else len(self.plan.parts)
+                for index in range(self.first_part, end):
                     part = self.plan.parts[index]
-                    if self.checkpoint:
-                        self.checkpoint(index)
+                    if self.checkpoint and self.checkpoint(index) is False:
+                        continue
                     if settle or (not self.task_id and part.motion):
                         self.wait_until_still()
                     self.play_segment(part, index)
@@ -365,8 +374,35 @@ class GuideRun:
             raise NavigationError("导航任务已变更或取消，已停止自动讲解。")
         self.check()
 
+    def sync_display(self, target):
+        if not target or not self.screens:
+            self.last_display = None
+            self.update(display=None)
+            return
+        if target == self.last_display:
+            self.update(display={**self.status["display"], "state": "同页沿用"})
+            return
+        self.check()
+        label = self.screens.send(target)
+        manual = self.screens.mode == "manual"
+        self.display_confirmed.clear()
+        info = dict(label=label, token=uuid.uuid4().hex, waiting=manual,
+                    state="已发送，待人工核对" if manual else "已发送，等待切页")
+        self.update(phase="display", display=info, message=info["state"], voice="", motion="", face="")
+        if manual:
+            while not self.display_confirmed.is_set():
+                self.wait(0.1)
+        else:
+            self.wait(self.screens.delay_ms / 1000)
+        self.check_station()
+        self.update(display={**info, "waiting": False,
+                             "state": "已人工核对" if manual else "已发送，画面未核实"})
+        self.last_display = target
+
     def play_segment(self, part, index):
         self.check_station()
+        self.sync_display(part.display)
+        self.check()
         label = f"第 {index + 1} / {len(self.plan.parts)} 段"
         self.update(phase="playing", message=label, voice="", motion="", face="")
         if part.text:

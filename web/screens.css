@@ -1,0 +1,23 @@
+#hall-settings{width:min(820px,96vw);max-height:90dvh;padding:22px;border:1px solid var(--border);border-radius:16px;color:inherit;background:#fbfdfb}
+#hall-settings::backdrop{background:#0d251f66}
+#hall-settings label{display:grid;font-size:13px;gap:5px;font-weight:600;min-width:0}
+#hall-settings input:not([hidden]),#hall-settings select{font:inherit;border:1px solid #b9ccbf;border-radius:7px;width:100%;padding:8px 10px;height:40px;background:white;min-width:0}
+.hall-list{padding-block:12px;border-block:1px solid var(--border);margin-top:18px}
+.hall-settings-row,.hall-page{display:grid;gap:12px;align-items:end;grid-template-columns:1fr 1fr .55fr;margin:16px 0}
+.hall-page{grid-template-columns:1fr 95px 95px auto auto;align-items:center}
+.hall-page button,.hall-photo{margin-top:19px}
+.hall-photo{color:var(--accent);cursor:pointer;text-align:center}
+.hall-photo img{width:90px;height:45px;object-fit:contain}
+.hall-bottom{display:flex;align-items:center;justify-content:space-between;gap:14px;position:sticky;bottom:-22px;margin-top:14px;background:#fbfdfb;padding:14px 0;border-top:1px solid var(--border)}
+.hall-bottom button{flex-shrink:0}
+.hall-progress{background:#eaf5ed;color:#164632;padding:10px 14px;margin-bottom:12px;border-radius:10px;font-size:14px}
+.hall-progress button,.hall-progress img,#display-photo{display:block;margin-top:7px}
+.hall-progress img,#display-photo{max-height:160px;max-width:100%;border-radius:7px;cursor:zoom-in}
+#hall-image{border:0;border-radius:12px;color:inherit}
+#hall-image img{max-height:75vh;max-width:85vw;margin-top:12px}
+#display-photo[hidden]{display:none}
+#screen-fields{padding:0 12px 8px;margin-top:10px;background:#eef5f1;border-radius:10px;display:flow-root}
+#screen-fields[hidden]{display:none}
+#screen-fields label{font-size:13px;font-weight:600}
+#display-info{margin:5px 0 0}
+@media(max-width:760px){.hall-page,.hall-settings-row{grid-template-columns:1fr 1fr}.hall-page button,.hall-photo{margin-top:0}.hall-page{border-bottom:1px solid var(--border);padding-bottom:10px}}

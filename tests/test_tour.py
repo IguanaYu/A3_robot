@@ -1,7 +1,8 @@
 """Exercise the production player through FastAPI without any network or robot calls."""
-import base64
 import copy
 import json
+import socket
+import struct
 import tempfile
 import time
 import unittest
@@ -9,112 +10,12 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-import httpx
 from fastapi.testclient import TestClient
 
 import app
-from aimdk_map import AimDKMap, CURRENT_MAP, WHOLE_MAP, TOPOLOGY, MAP_METADATA, MapError
-from guide import GuideRun, GuideStore
-from localization import Transform
-from navigation import ACCEPTED, CANCEL, FAILED, GOAL, IDLE, RUNNING, STATE, SUCCESS, Navigation
+from guide import GuideRun
 from tour import ProgramStore, TourController
-
-
-DEVICE = {"address": "http://offline.invalid", "map_id": "22"}
-
-
-class Robot:
-    def __init__(self):
-        self.map_id = "22"
-        self.points = [
-            dict(point_id=i, name=name, point_type="NaviPointType_NAVI_POINT",
-                 pixel_pose={"position": {"u": x, "v": y}})
-            for i, (name, x, y) in enumerate([
-                ("迎宾点", 132, 45), ("1号屏", 126, 140), ("2号屏", 122, 230),
-                ("3号屏", 250, 235), ("4号屏", 380, 239), ("5号屏", 518, 245),
-                ("体验台", 111, 329)], 1)
-        ]
-        self.image = base64.b64encode((app.ROOT / "sample/map.png").read_bytes()).decode()
-        self.goals, self.speech, self.canceled, self.stopped = [], [], [], []
-        self.target = 1
-        self.task_id = 0
-        self.state = IDLE
-        self.polls = 0
-        self.walk = 1
-        self.hold = set()
-        self.refuse_cancel = self.refuse_stop = self.fail = False
-        self.trace = ""
-        self.stamp = 0
-        self.offset = 0
-
-    def pose(self, robot):
-        self.stamp += 1
-        uv = self.points[self.target-1]["pixel_pose"]["position"]
-        return Transform((uv["u"] / 30 + self.offset, -uv["v"] / 30, 0), (0,0,0,1), self.stamp)
-
-    def call(self, endpoint, params):
-        if endpoint == CURRENT_MAP:
-            return {"map_id": self.map_id}
-        if endpoint == WHOLE_MAP:
-            return dict(map_id=self.map_id, map_name="展厅 · 离线联调", map_data=self.image)
-        if endpoint == MAP_METADATA:
-            return dict(map_id=self.map_id, width=581,height=394,origin_x=0,origin_y=0,resolution=30)
-        if endpoint == TOPOLOGY:
-            return {"points":self.points}
-        if endpoint == "resource.get_resource_list":
-            return {"resources":[]}
-        if endpoint == GOAL:
-            self.task_id += 1
-            self.target = params["target_id"]
-            self.goals.append(self.target)
-            self.state = RUNNING
-            self.polls = 0
-            return dict(state=ACCEPTED,task_id=self.task_id)
-        if endpoint == CANCEL:
-            self.canceled.append(params["task_id"])
-            if self.refuse_cancel:
-                raise MapError("取消超时")
-            self.state = IDLE
-            return {"state": ACCEPTED}
-        if endpoint == STATE:
-            if self.state == RUNNING:
-                self.polls += 1
-                if self.polls > self.walk:
-                    self.state = FAILED if self.fail else SUCCESS
-            return dict(task_id=self.task_id, state=self.state,
-                        info="task_canceled" if self.task_id and self.state == IDLE else "")
-        if endpoint == "agent.play_tts":
-            self.trace = params["trace_id"]
-            self.speech.append(params["text"])
-            return {"is_sucess":True,"trace_id":self.trace}
-        if endpoint == "agent.stop_tts":
-            if self.refuse_stop:
-                raise MapError("停播超时")
-            self.stopped.append(params["trace_id"])
-            self.trace = ""
-            return {}
-        if endpoint == "agent.get_audio_status":
-            status = "Playing" if self.trace and self.speech[-1] in self.hold else "End"
-            return dict(tts_status=dict(trace_id=params["trace_id"],tts_status="TTSStatusType_"+status))
-        raise AssertionError(endpoint)
-
-
-def sandbox(stack, robot, directory):
-    root = Path(directory)
-    navigation = Navigation(root / "navigation.json")
-    controller = TourController(root / "progress.json", navigation, app.dispatch)
-    def offline(*args, **kwargs):
-        def reject(request):
-            raise AssertionError("unexpected external request")
-        return httpx.Client(transport=httpx.MockTransport(reject))
-    stack.enter_context(patch.multiple(app, navigation=navigation, tour=controller, current=None, voice=None,
-                                      guides=GuideStore(root / "guides.json"), programs=ProgramStore(root / "programs.json")))
-    stack.enter_context(patch.object(AimDKMap, "call", side_effect=robot.call))
-    stack.enter_context(patch.object(app.Device, "client", offline))
-    stack.enter_context(patch.object(Navigation, "_client", offline))
-    for module in ("guide", "app", "tour"):
-        stack.enter_context(patch(module+".read_torso_pose", side_effect=robot.pose))
-    return controller
+from virtual_robot import DEVICE, Robot, sandbox
 
 
 def make_program(points):
@@ -207,6 +108,56 @@ class TourTests(unittest.TestCase):
         self.control("resume")
         self.idle("finished")
         self.assertEqual(self.robot.speech.count("前往迎宾点"),2)
+
+    def test_one_paragraph_and_continue_from_another(self):
+        self.control("play_part", 2, part=1)
+        self.idle("waiting")
+        self.assertEqual(self.robot.speech, ["2号屏详细讲解"])
+        self.assertEqual((self.tour.live.main.index, self.tour.live.main.part), (0, None))
+        self.control("start_part", 2, part=1)
+        self.idle("finished")
+        self.assertEqual(self.robot.speech[1:], ["2号屏详细讲解", "前往3号屏", "3号屏开场", "3号屏详细讲解"])
+        self.assertEqual(self.robot.goals, [3, 4])
+
+    def test_future_skip_does_not_stop_current_part_and_survives_restart(self):
+        self.robot.hold.add("迎宾点开场")
+        self.control("start_part", 0, part=0)
+        self.until(lambda:self.robot.speech)
+        self.control("skip_part", 0, part=1)
+        self.control("skip_part", 1, part=1)
+        self.control("restore_part", 1, part=1)
+        self.assertEqual(self.robot.stopped, [])
+        self.assertTrue(self.tour.active)
+        self.assertEqual(TourController(self.tour.path,app.navigation,app.dispatch).live.skipped_parts[0], [1])
+        self.robot.hold.clear()
+        self.idle("finished")
+        self.assertNotIn("迎宾点详细讲解", self.robot.speech)
+        self.assertIn("1号屏详细讲解", self.robot.speech)
+        self.control("restart")
+        self.idle("finished")
+        self.assertEqual(self.robot.speech.count("迎宾点详细讲解"), 1)
+
+    def test_skipping_current_advances_without_replaying(self):
+        self.robot.hold.add("迎宾点开场")
+        self.control("start_part", 0, part=0)
+        self.until(lambda:self.robot.speech)
+        self.control("skip_part", 0, part=0)
+        self.idle("finished")
+        self.assertEqual(len(self.robot.stopped), 1)
+        self.assertEqual(self.robot.speech[:2], ["迎宾点开场", "迎宾点详细讲解"])
+
+    def test_skip_display_and_restore_before_start(self):
+        receiver, _, _ = self.screen_setup("delay")
+        self.control("skip_part", 0, part=0)
+        self.control("start_part", 0, part=0, status=409)
+        self.control("skip_part", 0, part=1)
+        self.control("play_part", 0, part=2, status=409)
+        self.control("resume")
+        self.idle("finished")
+        self.assertEqual(self.robot.speech, [])
+        receiver.setblocking(False)
+        with self.assertRaises(BlockingIOError):
+            receiver.recv(40)
 
     def test_single_wait_and_return_to_interrupted_part(self):
         self.robot.hold.add("1号屏详细讲解")
@@ -368,4 +319,120 @@ class TourTests(unittest.TestCase):
         self.idle("paused")
         self.assertEqual(self.robot.goals,[1])
         self.assertEqual(self.tour.live.main.index,0)
+
+    def screen_setup(self, mode="manual"):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(receiver.close)
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(1.5)
+        port = receiver.getsockname()[1]
+        cat = self.post("screens/save", mode=mode, delay_ms=100, screens=[
+            dict(id="s", name="屏", ip="127.0.0.1", port=port, pages=[
+                dict(id="p", name="画面", number=6),dict(id="q", name="下页", number=7)])])
+        ref = dict(screen="s", page="p", target=f"127.0.0.1:{port}/6")
+        self.program["stops"] = self.program["stops"][:1]
+        plan = self.program["stops"][0]["plan"]
+        plan["travelText"] = ""
+        for part in plan["parts"]:
+            part["display"] = ref
+        self.program = self.save(self.program)
+        self.control("load", program_id=self.program["id"], revision=self.program["revision"])
+        return receiver, cat, ref
+
+    def test_catalog_preserves_page_identity_and_checks_other_maps(self):
+        _, cat, _ = self.screen_setup()
+        screen = cat["screens"][0]
+        screen.update(alias="东侧", point="迎宾点")
+        screen["pages"].reverse()
+        saved = self.post("screens/save", **cat)
+        self.assertEqual(saved["screens"], [screen])
+        self.assertEqual(saved["screens"][0]["pages"][1]["number"], 6)
+        other = app.Program.model_validate(self.program)
+        app.programs.change(DEVICE["address"], "23", "", "", other)
+        self.post("tour/delete", program_id=self.program["id"], revision=self.program["revision"])
+        saved["screens"][0]["pages"].pop()
+        self.assertIn("地图 23", self.post("screens/save", status=409, **saved)["detail"])
+        self.assertEqual(len(self.tour.screens.catalog.screens[0].pages), 2)
+
+    def test_local_screen_packet_and_manual_gate(self):
+        receiver, cat, ref = self.screen_setup()
+        self.control("resume")
+        self.assertEqual(receiver.recv(40), bytes.fromhex("cc55cc5500000101050008006e01040005000000"))
+        self.until(lambda: self.tour.run.status.get("display"))
+        token = self.tour.run.status["display"]["token"]
+        self.post("screens/trial", status=409, **ref)
+        self.post("screens/save", status=409, **cat)
+        self.post("screens/confirm", status=409, token="old")
+        self.assertEqual(self.robot.speech, [])
+        self.post("screens/confirm", token=token)
+        self.idle("finished")
+        self.assertEqual(len(self.robot.speech), 2)
+        receiver.settimeout(.05)
+        with self.assertRaises(socket.timeout):
+            receiver.recv(40)
+
+    def test_pause_invalidates_approval_and_resends(self):
+        receiver, _, _ = self.screen_setup()
+        self.control("resume")
+        receiver.recv(40)
+        self.until(lambda: self.tour.run.status.get("display"))
+        old = self.tour.run.status["display"]["token"]
+        self.control("pause")
+        self.idle("paused")
+        self.control("seek", 1)
+        self.control("resume")
+        receiver.recv(40)
+        self.until(lambda: self.tour.run.status.get("display"))
+        self.post("screens/confirm", status=409, token=old)
+        self.assertFalse(self.robot.speech)
+        self.post("screens/confirm", token=self.tour.run.status["display"]["token"])
+        self.idle("finished")
+        self.assertEqual(self.robot.speech, ["迎宾点详细讲解"])
+
+    def test_local_screen_delay_and_changed_page(self):
+        receiver, cat, ref = self.screen_setup("delay")
+        self.program["stops"][0]["plan"]["parts"][1]["display"] = dict(
+            ref, page="q", target=ref["target"][:-1]+"7")
+        saved = self.save(self.program)
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+        self.control("resume")
+        for expected in (5, 6):
+            self.assertEqual(struct.unpack_from("<I",receiver.recv(40),16)[0],expected)
+        self.idle("finished")
+        cat["screens"][0]["pages"][0]["number"]=8
+        self.post("screens/save", **cat)
+        self.post("screens/trial", status=409, **ref)
+        self.control("restart",status=409)
+        self.assertEqual(self.robot.goals,[1])
+
+    def test_screens_off_block_before_movement(self):
+        _, cat, ref = self.screen_setup("off")
+        self.control("resume",status=409)
+        self.post("screens/trial",status=409,**ref)
+        self.assertFalse(self.robot.goals)
+        cat["screens"][0]["pages"][0]["number"]=0
+        self.post("screens/save",status=422,**cat)
+
+    def test_screen_send_failure_keeps_checkpoint(self):
+        receiver, _, _ = self.screen_setup("delay")
+        with patch("screens.socket.socket.sendto", side_effect=OSError("offline")):
+            self.control("resume")
+            self.idle("error")
+        self.assertIn("发送失败", self.tour.live.message)
+        self.assertEqual(self.tour.live.main.part, 0)
+        self.assertEqual(self.robot.speech, [])
+        self.control("resume")
+        self.assertEqual(len(receiver.recv(40)), 20)
+        self.idle("finished")
+
+    def test_delay_is_interruptible(self):
+        receiver, cat, _ = self.screen_setup("delay")
+        cat["delay_ms"] = 30000
+        self.post("screens/save", **cat)
+        self.control("resume")
+        receiver.recv(40)
+        self.control("pause")
+        self.idle("paused")
+        self.assertEqual(self.robot.speech, [])
+        self.assertEqual(self.tour.live.main.part, 0)
 

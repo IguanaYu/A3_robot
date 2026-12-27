@@ -103,6 +103,7 @@ function showEditor() {
   $("guide-actions").hidden = !draft;
   $("save-guide").hidden = touring.page === "compose";
   $("refresh-assets").hidden = !draft || travelMode;
+  window.studio?.script();
   if (!draft) {
     $("guide-empty").textContent = isCurrentMap() ? "请选择可导航的地图点位。" : "读取当前地图后，可编辑讲解并进行原地试播。";
     return;
@@ -113,7 +114,8 @@ function showEditor() {
   $("arrival-tab").setAttribute("aria-pressed", String(!travelMode));
   $("arrival-fields").hidden = travelMode;
   $("part-tabs").hidden = travelMode;
-  $("speech-label").textContent = travelMode ? `前往${selection.name}途中` : "语音播报";
+  $("speech-label").textContent = travelMode ? `前往${selection.name}途中` :
+    touring.page==="compose" ? `第 ${index+1} 段 · 讲解词` : "语音播报";
   $("speech").value = travelMode ? plan.travelText : part.text;
   $("try-part").textContent = travelMode ? "原地试播途中语音" : "原地试播本段";
   $("try-station").hidden = travelMode || plan.parts.length < 2;
@@ -130,8 +132,13 @@ function showEditor() {
   add.className = "link";
   add.textContent = "＋ 加一段";
   add.onclick = () => {
-    plan.parts.push(emptyPart());
-    draft.index = plan.parts.length - 1;
+    const fresh = emptyPart();
+    const compose=touring.page==="compose";
+    if (compose && !travelMode && plan.parts[index]?.display)
+      fresh.display = structuredClone(plan.parts[index].display);
+    draft.index = compose && !travelMode ? index+1 : plan.parts.length;
+    plan.parts.splice(draft.index,0,fresh);
+    travelMode=false;
     changed();
     showEditor();
     $("speech").focus();
@@ -142,6 +149,7 @@ function showEditor() {
   $("remove-part").textContent = plan.parts.length === 1 ? "清空本段" : "删除本段";
   renderSelect("motion", part.motion, "不做动作");
   renderSelect("face", part.face, "沿用默认表情");
+  window.hallUI?.editor(part);
   renderDraft();
 }
 

@@ -13,7 +13,7 @@ h1 { font-size:22px; white-space:nowrap; }
 .tour-tabs { display:flex; justify-content:center; gap:clamp(12px,2vw,40px); }
 .tour-tabs button { color:var(--muted); border:none; background:none; font-weight:650; padding:12px 2px; white-space:nowrap; border-bottom:3px solid transparent; }
 .tour-tabs button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
-#tour-heading,.tour-row,#tour-transport,#tour-legend,.tour-progress .spread,.stage-line {
+#tour-heading,.tour-row,#tour-transport,#tour-legend,.tour-progress .spread {
   display:flex; align-items:center; gap:10px; flex-wrap:wrap;
 }
 #tour-heading,.spread,#tour-transport { justify-content:space-between; }
@@ -27,7 +27,7 @@ h1 { font-size:22px; white-space:nowrap; }
 #tour-feedback { border-radius:10px; }
 .program-grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr)); }
 .program-card,.current-show,.empty-library { padding:20px; overflow-wrap:anywhere; }
-.program-card h3,.empty-library h3,.tour-details h3 { margin:0 0 6px; font-size:17px; }
+.program-card h3,.empty-library h3 { margin:0 0 6px; font-size:17px; }
 .program-card p,.empty-library p { color:var(--muted); line-height:1.75; }
 .program-card .tour-row { margin-top:auto; border-top:1px solid var(--border); padding-top:12px; }
 .program-card .primary { margin-left:auto; }
@@ -85,29 +85,6 @@ h1 { font-size:22px; white-space:nowrap; }
 .tour-progress .done { background:#6bb996; }
 .tour-progress .skipped { background:repeating-linear-gradient(135deg,#bcb3a8 0 2px,#e8e2db 2px 5px); }
 #tour-side { overflow-wrap:anywhere; }
-.tour-head,.tour-details,.tour-foot { padding:16px 19px; }
-.tour-head { border-bottom:1px solid var(--border); }
-.tour-head h2 { margin-top:8px; font-size:22px; }
-.tour-head h2+.tour-row { margin-top:10px; }
-.show-state { display:inline-block; padding:4px 9px; color:#895017; background:#fff0d9; border-radius:6px; font-weight:650; font-size:13px; }
-.show-state.playing { color:var(--accent); background:var(--green-bg); }
-.stage-line { color:var(--muted); margin-top:12px; font-size:13px; }
-.stage-line .current { color:var(--accent); }
-.stage-line i { flex:1; height:1px; background:#d9e6dd; }
-.tour-details { flex:1; line-height:1.7; }
-.tour-details p { margin:10px 0; }
-.tour-details p:first-child { margin-top:0; }
-.tour-note { margin-bottom:14px; background:#fff3dd; color:#82541e; padding:12px; border-radius:10px; }
-.tour-foot { margin-top:auto; border-top:1px solid var(--border); font-size:13px; }
-.tour-details .choose-action { display:block; width:100%; text-align:left; margin:10px 0; white-space:normal; padding:13px; overflow-wrap:anywhere; }
-.choose-action b { font-size:15px; }
-.choose-action small,.show-part small { display:block; margin-top:3px; font-size:12px; font-weight:400; opacity:.86; }
-.tour-details summary { color:var(--accent); font-size:13px; cursor:pointer; }
-.show-parts { display:grid; gap:7px; margin:10px 0; max-height:clamp(185px,30vh,390px); overflow:auto; }
-.show-part,.talk { display:flex; gap:10px; line-height:1.75; font-size:14px; color:#465c51; text-align:left; padding:10px; border:1px solid transparent; background:#f5f8f6; border-radius:9px; white-space:pre-wrap; overflow-wrap:anywhere; }
-.show-part b { font-variant-numeric:tabular-nums; }
-.show-part:hover:enabled { border-color:#8bc4a3; }
-.show-part.current,.talk { background:#e6f5ec; border-color:#add6c3; color:#124e38; font-weight:600; }
 #tour-transport { position:sticky; bottom:8px; z-index:4; margin-top:13px; padding:13px 18px; flex-direction:row; box-shadow:0 3px 15px #102a1b0d; }
 #tour-transport>div:first-child { min-width:130px; overflow-wrap:anywhere; }
 #tour-transport .hint { margin:3px 0 0; }
@@ -132,7 +109,6 @@ h1 { font-size:22px; white-space:nowrap; }
 @media(max-width:560px){
  .page-header h1 { font-size:17px; }
  .tour-tabs button { font-size:13px; }
- .tour-head,.tour-details,.tour-foot { padding:13px; }
  #tour-heading,.tour-row { gap:7px; }
  #tour-heading #tour-actions { width:100%; justify-content:space-between; }
  #program-name { width:58vw; }

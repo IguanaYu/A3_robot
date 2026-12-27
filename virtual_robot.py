@@ -1,0 +1,110 @@
+"""Shared simulated device and isolated storage for offline development and tests."""
+import base64
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+import app
+from aimdk_map import AimDKMap, CURRENT_MAP, WHOLE_MAP, TOPOLOGY, MAP_METADATA, MapError
+from guide import GuideStore
+from localization import Transform
+from navigation import ACCEPTED, CANCEL, FAILED, GOAL, IDLE, RUNNING, STATE, SUCCESS, Navigation
+from tour import ProgramStore, TourController
+
+
+DEVICE = {"address": "http://offline.invalid", "map_id": "22"}
+
+
+class Robot:
+    def __init__(self):
+        self.map_id = "22"
+        self.points = [
+            dict(point_id=i, name=name, point_type="NaviPointType_NAVI_POINT",
+                 pixel_pose={"position": {"u": x, "v": y}})
+            for i, (name, x, y) in enumerate([
+                ("迎宾点", 132, 45), ("1号屏", 126, 140), ("2号屏", 122, 230),
+                ("3号屏", 250, 235), ("4号屏", 380, 239), ("5号屏", 518, 245),
+                ("体验台", 111, 329)], 1)
+        ]
+        self.image = base64.b64encode((app.ROOT / "sample/map.png").read_bytes()).decode()
+        self.goals, self.speech, self.canceled, self.stopped = [], [], [], []
+        self.target = 1
+        self.task_id = 0
+        self.state = IDLE
+        self.polls = 0
+        self.walk = 1
+        self.hold = set()
+        self.refuse_cancel = self.refuse_stop = self.fail = False
+        self.trace = ""
+        self.stamp = 0
+        self.offset = 0
+
+    def pose(self, robot):
+        self.stamp += 1
+        uv = self.points[self.target-1]["pixel_pose"]["position"]
+        return Transform((uv["u"] / 30 + self.offset, -uv["v"] / 30, 0), (0,0,0,1), self.stamp)
+
+    def call(self, endpoint, params):
+        if endpoint == CURRENT_MAP:
+            return {"map_id": self.map_id}
+        if endpoint == WHOLE_MAP:
+            return dict(map_id=self.map_id, map_name="展厅 · 离线联调", map_data=self.image)
+        if endpoint == MAP_METADATA:
+            return dict(map_id=self.map_id, width=581,height=394,origin_x=0,origin_y=0,resolution=30)
+        if endpoint == TOPOLOGY:
+            return {"points":self.points}
+        if endpoint == "resource.get_resource_list":
+            return {"resources":[]}
+        if endpoint == GOAL:
+            self.task_id += 1
+            self.target = params["target_id"]
+            self.goals.append(self.target)
+            self.state = RUNNING
+            self.polls = 0
+            return dict(state=ACCEPTED,task_id=self.task_id)
+        if endpoint == CANCEL:
+            self.canceled.append(params["task_id"])
+            if self.refuse_cancel:
+                raise MapError("取消超时")
+            self.state = IDLE
+            return {"state": ACCEPTED}
+        if endpoint == STATE:
+            if self.state == RUNNING:
+                self.polls += 1
+                if self.polls > self.walk:
+                    self.state = FAILED if self.fail else SUCCESS
+            return dict(task_id=self.task_id, state=self.state,
+                        info="task_canceled" if self.task_id and self.state == IDLE else "")
+        if endpoint == "agent.play_tts":
+            self.trace = params["trace_id"]
+            self.speech.append(params["text"])
+            return {"is_sucess":True,"trace_id":self.trace}
+        if endpoint == "agent.stop_tts":
+            if self.refuse_stop:
+                raise MapError("停播超时")
+            self.stopped.append(params["trace_id"])
+            self.trace = ""
+            return {}
+        if endpoint == "agent.get_audio_status":
+            status = "Playing" if self.trace and self.speech[-1] in self.hold else "End"
+            return dict(tts_status=dict(trace_id=params["trace_id"],tts_status="TTSStatusType_"+status))
+        raise AssertionError(endpoint)
+
+
+def sandbox(stack, robot, directory):
+    root = Path(directory)
+    navigation = Navigation(root / "navigation.json")
+    controller = TourController(root / "progress.json", navigation, app.dispatch)
+    def offline(*args, **kwargs):
+        def reject(request):
+            raise AssertionError("unexpected external request")
+        return httpx.Client(transport=httpx.MockTransport(reject))
+    stack.enter_context(patch.multiple(app, navigation=navigation, tour=controller, current=None, voice=None,
+                                      guides=GuideStore(root / "guides.json"), programs=ProgramStore(root / "programs.json")))
+    stack.enter_context(patch.object(AimDKMap, "call", new=lambda _self, endpoint, params: robot.call(endpoint, params)))
+    stack.enter_context(patch.object(app.Device, "client", offline))
+    stack.enter_context(patch.object(Navigation, "_client", offline))
+    for module in ("guide", "app", "tour"):
+        stack.enter_context(patch(module+".read_torso_pose", new=robot.pose))
+    return controller

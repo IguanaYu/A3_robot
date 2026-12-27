@@ -15,6 +15,7 @@ from aimdk_map import AimDKMap, MapError
 from guide import GuideRun, Plan, Point, Stopped, resolve
 from localization import read_torso_pose
 from navigation import NavigationError
+from screens import ScreenStore
 
 log = logging.getLogger("uvicorn.error")
 
@@ -69,6 +70,24 @@ class ProgramStore:
             raise NavigationError("节目已更新或被移除，请重新读取地图。")
         return Program.model_validate(record)
 
+    def check_removed_pages(self, current, proposed):
+        def keys(catalog):
+            return {(s.id, p.id) for s in catalog.screens for p in s.pages}
+
+        removed = keys(current) - keys(proposed)
+        if not removed:
+            return
+        with self.lock:
+            for maps in self.data.values():
+                for map_id, items in maps.items():
+                    for record in items.values():
+                        for stop in record["stops"]:
+                            for part in stop["plan"]["parts"]:
+                                ref = part.get("display")
+                                if ref and (ref["screen"], ref["page"]) in removed:
+                                    raise NavigationError(
+                                        f"地图 {map_id} 的节目「{record['name']}」仍在使用该页面，请先解除关联。")
+
     def change(self, address, map_id, program_id, revision, program=None):
         with self.lock:
             maps = self.data.get(address, {})
@@ -99,6 +118,7 @@ class Cursor(BaseModel):
     # None denotes a journey. Zero denotes the first arrival paragraph.
     part: int | None = None
     travel_done: bool = False
+    only_part: bool = False
     extra: Station | None = None
 
 
@@ -112,6 +132,7 @@ class Session(BaseModel):
     single: Cursor | None = None
     after_single: Literal["waiting", "ended", "finished"] = "waiting"
     history: list[str] = Field(default_factory=list)
+    skipped_parts: dict[int, list[int]] = Field(default_factory=dict)
     phase: Literal["ready", "playing", "paused", "waiting", "finished", "ended", "error"] = "ready"
     message: str = ""
 
@@ -144,12 +165,45 @@ class Session(BaseModel):
             else:
                 self.main = Cursor(index=len(self.history))
 
-    def transition(self, action, index=None, extra=None):
+    def transition(self, action, index=None, extra=None, part=None):
         """Compute a proposed change. It takes effect only after the old leg stops."""
         s = self.model_copy(deep=True)
         s.message = ""
         stops = s.program.stops
-        if action == "pause":
+        if action in {"play_part", "start_part", "skip_part", "restore_part"}:
+            if extra and action == "play_part":
+                index = -1
+            elif index is None or not 0 <= index < len(stops):
+                raise NavigationError("目标站超出节目范围。")
+            parts = (extra or stops[index]).plan.parts
+            if part is None or not 0 <= part < len(parts):
+                raise NavigationError("请选择有效讲稿段落。")
+            skipped = s.skipped_parts.get(index, [])
+            if action == "play_part":
+                s.start_single(Cursor(index=index, part=part, travel_done=True, only_part=True, extra=extra))
+            elif action == "start_part":
+                if part in skipped:
+                    raise NavigationError("此段已跳过，请先恢复本段。")
+                s.move(index)
+                s.main.part, s.main.travel_done, s.phase = part, True, "playing"
+            else:
+                if s.phase in {"ended", "finished"}:
+                    raise NavigationError("本场已结束。")
+                s.message = self.message
+                if action == "restore_part":
+                    s.skipped_parts[index] = [n for n in skipped if n != part]
+                elif part not in skipped:
+                    s.skipped_parts[index] = sorted([*skipped, part])
+                    if s.single and (index, part) == (s.single.index, s.single.part):
+                        s.end_single()
+                    if (not s.single and s.phase not in {"ended", "finished"}
+                            and (index, part) == (s.main.index, s.main.part)):
+                        following = next((n for n in range(part+1, len(parts)) if n not in skipped), None)
+                        if following is None:
+                            s.complete()
+                        else:
+                            s.main.part = following
+        elif action == "pause":
             s.phase = "paused"
         elif action == "stop":
             s.phase, s.single, s.message = "ended", None, "本场次已结束。"
@@ -159,6 +213,7 @@ class Session(BaseModel):
             s.phase = "playing"
         elif action == "restart":
             s.move(0)
+            s.skipped_parts = {}
             s.phase = "playing"
         elif action in {"seek", "replay"} and s.phase in {"paused", "playing", "error"}:
             if action == "replay":
@@ -198,6 +253,7 @@ class TourController:
 
     def __init__(self, path: Path, navigation, dispatch):
         self.path, self.navigation, self.lock = path, navigation, dispatch
+        self.screens = ScreenStore(path.with_name("screens.local.json"))
         self.live = None
         self.thread = self.run = self.pending = self.anchor = None
         self.interrupt = Event()
@@ -234,14 +290,20 @@ class TourController:
         self._commit(Session(address=address, map_id=map_id, program=program))
         self.anchor = None
 
-    def control(self, action, index=None, extra=None):
+    def control(self, action, index=None, extra=None, part=None):
         if not self.live:
             raise NavigationError("请先载入节目。")
         if self.pending and action not in {"pause", "stop"}:
             raise NavigationError("正在确认上一站停止，请稍候。")
         if not self.active and action == "pause":
             return
-        proposed = self.live.transition(action, index, extra)
+        proposed = self.live.transition(action, index, extra, part)
+        # Editing later paragraphs must not cancel navigation, speech, or a pending display gate.
+        if action in {"skip_part", "restore_part"} and proposed.cursor == self.live.cursor and proposed.phase == self.live.phase:
+            self._commit(proposed)
+            return
+        if proposed.phase == "playing":
+            self.screens.catalog.check_program(proposed.program, playing=True)
         if self.active:
             self.pending = proposed
             self.interrupt.set()
@@ -265,6 +327,10 @@ class TourController:
         with self.lock:
             if self.interrupt.is_set():
                 raise Stopped
+            cursor = self.live.cursor
+            if (part is not None and not cursor.only_part
+                    and part in self.live.skipped_parts.get(cursor.index, ())):
+                return False
             if self.live.cursor.travel_done and self.live.cursor.part == part:
                 return
             state = self.live.model_copy(deep=True)
@@ -314,7 +380,8 @@ class TourController:
                 raise NavigationError(task["message"])
         self.task_id = task["id"]
         run = GuideRun(nav, s.address, s.map_id, point, plan, assets, self.task_id,
-                       stop=self.interrupt, first_part=s.cursor.part or 0, checkpoint=self._checkpoint)
+                       stop=self.interrupt, first_part=s.cursor.part or 0, checkpoint=self._checkpoint,
+                       screens=self.screens.catalog, only_part=s.cursor.only_part)
         self.run = run
         run.execute()
         if run.station_pose:

@@ -369,7 +369,7 @@ viewport.addEventListener("lostpointercapture", (event) => {
 function showSettings(open) {
   $("settings-panel").hidden = !open;
   $("settings-toggle").setAttribute("aria-expanded", String(open));
-  if (open) checkChat();
+  if (open && !window.offlineLab) checkChat();
 }
 
 $("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
@@ -416,7 +416,7 @@ async function readCurrentMap() {
     rememberAddress();
     setStatus("connection", "online", "已连接");
   }, true);
-  if (loaded) autoStartGuide();
+  if (loaded && !window.offlineLab) autoStartGuide();
 }
 
 $("read-pose").addEventListener("click", refreshPose);
@@ -465,7 +465,7 @@ function renderVoice() {
   const chat = connected && sdk.deepseek;
   const ready = isCurrentMap() && !snapshot.warning;
   const waiting = connected && !guiding && sdk.auto_guide;
-  const blocked = switchingVoice || busy;
+  const blocked = switchingVoice || busy || window.offlineLab;
   setSwitch("sdk-toggle", connected, blocked);
   setSwitch("chat-toggle", chat?.enabled, blocked || !chat?.available);
   setSwitch("voice-toggle", guiding || (waiting && !ready), blocked || !connected || (!guiding && !waiting && !ready));
@@ -587,6 +587,8 @@ async function pollNavigation() {
     guideTask = result.guide;
     touring.live = result.tour;
     touring.supported = result.guide_version >= 4;
+    window.offlineLab = result.offline === true;
+    $("lab-badge").hidden = !window.offlineLab;
     if (!switchingVoice && voiceSession === previousVoice) voiceSession = result.voice;
     navPollError = "";
   } catch (error) {
@@ -641,6 +643,23 @@ $("nav-review").addEventListener("click", () => {
 
 document.addEventListener("DOMContentLoaded", async () => {
   if (await pollNavigation() === "redirect") return;
+  if (window.offlineLab) {
+    address.value = "offline.invalid";
+    address.readOnly = true;
+    await readCurrentMap();
+    if (!isCurrentMap()) return;
+    if (touring.live?.active) return openTourPage("play");
+    const example = programList()[0];
+    if (!example) return openTourPage("library");
+    openTourPage("compose", example);
+    const focus = example.stops.findIndex(s => s.plan.parts.length > 2);
+    if (focus >= 0) {
+      selectStop(focus);
+      editingStop().index = 2;
+      showEditor();
+    }
+    return;
+  }
   if (new URLSearchParams(location.search).get("live") === "0") return loadSample();
   if (!voiceSession?.enabled && !navPollError) switchVoice("connect");
   $("device").requestSubmit();
