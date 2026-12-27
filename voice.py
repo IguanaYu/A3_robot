@@ -107,6 +107,8 @@ class VoiceSession:
         self.chat_verified = False
         self.probe_error = ""
         self.questions = {}
+        self.program = None
+        self.program_abort = None
         self.chat_slots = BoundedSemaphore(2)
         self.heard = self.reply = ""
         self.message = "正在连接灵心"
@@ -147,6 +149,9 @@ class VoiceSession:
                     "online": bool(self.online_agents), "message": message, "address": self.address,
                     "map_id": self.map_id, "map_name": self.map_name,
                     "heard": self.heard, "reply": self.reply,
+                    "program": self.program[1] if self.program else "",
+                    "program_agent": self.program[0] if self.program else "",
+                    "agents": list(self.online_agents),
                     "deepseek": {"available": self.chat_client is not None, "enabled": self.chat_enabled,
                                  "busy": bool(self.questions), "error": self.chat_error,
                                  "verified": self.chat_verified, "probe_error": self.probe_error}}
@@ -179,6 +184,7 @@ class VoiceSession:
                 self.questions.clear()
 
     def _offline(self, message):
+        self._unbind_program()
         self.online_agents.clear()
         self.questions.clear()
         self.message = message
@@ -199,6 +205,8 @@ class VoiceSession:
             if self.closed or not self.authenticated:
                 return
             if not online:
+                if self.program and self.program[0] == agent_id:
+                    self._unbind_program()
                 self.online_agents.pop(agent_id, None)
                 self.questions.pop(agent_id, None)
                 if self.pending is not None and self.pending_agent == agent_id:
@@ -218,18 +226,79 @@ class VoiceSession:
             if self.closed or not self.online_agents or abort.is_set():
                 raise NavigationError("本次语音请求已撤销。")
 
-    def receive(self, agent_id, event_id, text, send):
+    def _unbind_program(self):
+        if self.program_abort:
+            self.program_abort.set()
+        self.program = self.program_abort = None
+
+    def set_program(self, agent_id=None, session_id=None, handler=None):
+        with self.lock:
+            if handler and (self.closed or not self.authenticated or agent_id not in self.online_agents):
+                raise NavigationError("请先确认现场智能体在线。")
+            if handler and (self.pending or self.cancelling):
+                raise NavigationError("请等待当前语音带路指令完成。")
+            self._unbind_program()
+            if handler:
+                self.questions.clear()
+                self.program = (agent_id, session_id, handler)
+
+    def _program_request(self, binding, text, abort, send, interrupt):
+        agent_id, session_id, handler = binding
+
+        def answer(reply):
+            with self.lock:
+                if abort.is_set() or self.closed or self.program is not binding:
+                    return
+                self.reply = reply
+            send(reply)
+
+        def chat(question):
+            with self.lock:
+                if abort.is_set() or not self.chat_enabled or not self.chat_slots.acquire(blocking=False):
+                    return "问答暂不可用，您可以说“继续讲解”。"
+            try:
+                reply = self.chat_client.chat(question)
+                with self.lock:
+                    if not self.chat_enabled:
+                        return "问答已关闭。"
+                return reply
+            finally:
+                self.chat_slots.release()
+
+        try:
+            if not abort.is_set():
+                handler(text, session_id, abort=abort, chat=chat if self.chat_enabled else None,
+                        send=answer, interrupt=interrupt, source=agent_id)
+        except NavigationError as exc:
+            answer(str(exc))
+        except Exception:
+            logger.warning("语音节目控制异常，请在播放台核对当前状态。")
+
+    def receive(self, agent_id, event_id, text, send, interrupt=None):
         if not isinstance(text, str) or not text.strip() or not isinstance(event_id, str) or not event_id:
             return
         event = (agent_id, event_id)
         with self.lock:
             if self.closed or not self.authenticated or event in self.seen:
                 return
-            if self.connection_only and not self.chat_enabled:
+            if self.connection_only and not self.chat_enabled and not self.program:
                 return
             self.seen[event] = None
             if len(self.seen) > 2048:
                 self.seen.popitem(last=False)
+            if self.program:
+                if agent_id != self.program[0] or agent_id not in self.online_agents:
+                    return
+                phrase = text.strip().removeprefix(self.online_agents[agent_id]).lstrip("，,。!！ ")
+                if not phrase:
+                    return
+                if self.program_abort:
+                    self.program_abort.set()
+                self.program_abort = Event()
+                self.heard, self.reply = phrase[:120], ""
+                Thread(target=self._program_request, name="a3u-dialogue", daemon=True,
+                       args=(self.program, phrase, self.program_abort, send, interrupt)).start()
+                return
             action, key = parse(text, self.online_agents.get(agent_id, ""))
             points = self.points  # A guide switch can replace this list before the reply.
             # A newer utterance supersedes only this agent's slow answer.
@@ -374,14 +443,22 @@ class VoiceSession:
                 session.robot_state(agent_id, False)
 
             def on_request(self, agent_id, event_id, text, param, response):
+                interrupted = False
+
+                def interrupt():
+                    nonlocal interrupted
+                    if not interrupted:
+                        response.on_interrupt(event_id, "chat", None)
+                        interrupted = True
+
                 def send(reply):
                     item = IdGenerator.generate_item_id()
-                    response.on_interrupt(event_id, "chat", None)
+                    interrupt()
                     response.on_llm_item_delta(event_id, item, reply)
                     response.on_llm_item_done(event_id, item)
                     response.on_llm_done(event_id)
 
-                session.receive(agent_id, event_id, text, send)
+                session.receive(agent_id, event_id, text, send, interrupt)
 
         try:
             self.sdk = AgentSdk.create(url=GATEWAY, app_id=settings["app_id"],

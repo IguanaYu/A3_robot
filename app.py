@@ -128,6 +128,17 @@ class ChatControl(BaseModel):
     enabled: StrictBool
 
 
+class VoiceProgram(PoseRequest):
+    enabled: StrictBool
+    session_id: str
+    agent_id: str = ""
+
+
+class SimulatedUtterance(BaseModel):
+    session_id: str
+    text: str = Field(min_length=1, max_length=240)
+
+
 @app.get("/")
 def index():
     return FileResponse(ROOT / "web" / "index.html")
@@ -447,6 +458,43 @@ def stop_voice():
         return {"enabled": False}
 
 
+@app.post("/api/voice/program")
+def bind_program(command: VoiceProgram):
+    """Only operator opt-in binds one online agent to one loaded session."""
+    with voice_lifecycle, dispatch:
+        if voice is None:
+            raise NavigationError("请先连接灵心。")
+        if command.enabled:
+            address = command.url()
+            live = tour.live
+            if (not live or live.id != command.session_id or live.address != address
+                    or live.map_id != map_id(command.map_id)):
+                raise NavigationError("请先在当前地图载入节目。")
+            settings = load_settings(ROOT / "voice.local.json")
+            if not settings["robot_address"] or Device(address=settings["robot_address"]).url() != address:
+                raise NavigationError("当前节目与语音配置的机器人地址不一致。")
+            if not command.agent_id:
+                raise NavigationError("请选择现场机器人对应的智能体。")
+            voice.set_program(command.agent_id, live.id, handle_tour_speech)
+        else:
+            voice.set_program()
+        tour.dialogue.clear_conversation()
+        return voice.status()
+
+
+def handle_tour_speech(text, session_id, **kwargs):
+    return tour.dialogue.handle(text, session_id, available=ensure_available, **kwargs)
+
+
+@app.post("/api/tour/simulate")
+def simulate_utterance(command: SimulatedUtterance):
+    if not getattr(app.state, "offline", False):
+        raise HTTPException(403, "仅离线工作台支持模拟语音。")
+    if not command.text.strip():
+        raise NavigationError("请输入一句模拟语音。")
+    return handle_tour_speech(command.text.strip(), command.session_id)
+
+
 @app.post("/api/navigation/review")
 def review_navigation():
     try:
@@ -476,7 +524,9 @@ def save_screen_catalog(catalog: Catalog):
         if tour.active:
             raise NavigationError("请暂停节目再修改屏幕连接。")
         programs.check_removed_pages(tour.screens.catalog, catalog)
-        return tour.screens.save(catalog)
+        saved = tour.screens.save(catalog)
+        tour.dialogue.invalidate()
+        return saved
 
 
 @app.post("/api/screens/trial")
@@ -484,7 +534,10 @@ def trial_screen_page(target: Binding):
     with dispatch:
         if tour.active:
             raise NavigationError("节目播放期间不能试切。")
-        return {"state": "sent", "label": tour.screens.catalog.send(target)}
+        label = tour.screens.catalog.send(target)
+        tour.dialogue.invalidate()
+        tour.dialogue.note_display(target, "试切已发送，画面未核实", browsing=True)
+        return {"state": "sent", "label": label}
 
 
 class ScreenApproval(BaseModel):
@@ -531,6 +584,8 @@ def control_tour(command: TourCommand):
             program = programs.get(address, active_map, command.program_id, command.revision)
             tour.screens.catalog.check_program(program)
             tour.load(address, active_map, program)
+            if voice:
+                voice.set_program()
         else:
             if not tour.live or (address, active_map) != (tour.live.address, tour.live.map_id):
                 raise NavigationError("当前场次绑定了其他设备或地图，请重新读图。")

@@ -485,7 +485,8 @@ function renderVoice() {
   else if (chat.error) setStatus("chat-state", "error", "请求失败");
   else setStatus("chat-state", "", "已开启 · 待验证");
 
-  if (guiding) setStatus("guide-mode", sdk.online ? "online" : "", sdk.online ? "已开启" : "等待上线");
+  if (sdk?.program) setStatus("guide-mode", "", "节目控制优先");
+  else if (guiding) setStatus("guide-mode", sdk.online ? "online" : "", sdk.online ? "已开启" : "等待上线");
   else if (waiting && !ready) setStatus("guide-mode", "", "等待读图");
   else setStatus("guide-mode", "", "已关闭");
 

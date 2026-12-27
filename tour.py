@@ -16,6 +16,7 @@ from guide import GuideRun, Plan, Point, Stopped, resolve
 from localization import read_torso_pose
 from navigation import NavigationError
 from screens import ScreenStore
+from tour_dialogue import TourDialogue
 
 log = logging.getLogger("uvicorn.error")
 
@@ -119,6 +120,9 @@ class Cursor(BaseModel):
     part: int | None = None
     travel_done: bool = False
     only_part: bool = False
+    # A temporary page uses original station indices, with an exclusive end.
+    first_part: int = 0
+    end_part: int | None = None
     extra: Station | None = None
 
 
@@ -170,7 +174,22 @@ class Session(BaseModel):
         s = self.model_copy(deep=True)
         s.message = ""
         stops = s.program.stops
-        if action in {"play_part", "start_part", "skip_part", "restore_part"}:
+        if action == "play_page":
+            if index is None or not 0 <= index < len(stops):
+                raise NavigationError("目标站超出节目范围。")
+            parts = stops[index].plan.parts
+            if part is None or not 0 <= part < len(parts) or not parts[part].display:
+                raise NavigationError("找不到对应的页面讲稿。")
+            first, end = part, part + 1
+            while first and parts[first-1].display == parts[part].display:
+                first -= 1
+            while end < len(parts) and parts[end].display == parts[part].display:
+                end += 1
+            start = next((n for n in range(first, end) if n not in s.skipped_parts.get(index, ())), None)
+            if start is None:
+                raise NavigationError("这一页的段落都已跳过，请先在播放台恢复。")
+            s.start_single(Cursor(index=index, part=start, travel_done=True, first_part=first, end_part=end))
+        elif action in {"play_part", "start_part", "skip_part", "restore_part"}:
             if extra and action == "play_part":
                 index = -1
             elif index is None or not 0 <= index < len(stops):
@@ -209,18 +228,24 @@ class Session(BaseModel):
             s.phase, s.single, s.message = "ended", None, "本场次已结束。"
         elif action == "end_single" and s.single:
             s.end_single()
+        elif action == "resume_main" and s.single and s.after_single == "waiting":
+            s.single, s.phase = None, "playing"
         elif action == "resume" and s.phase in {"ready", "paused", "waiting", "error"}:
             s.phase = "playing"
         elif action == "restart":
             s.move(0)
             s.skipped_parts = {}
             s.phase = "playing"
-        elif action in {"seek", "replay"} and s.phase in {"paused", "playing", "error"}:
+        elif action in {"seek", "replay", "play_from"} and s.phase in {"paused", "playing", "error"}:
             if action == "replay":
                 index = s.cursor.part
                 s.phase = "playing"
             if s.cursor.part is None or index is None or not 0 <= index < len(s.station.plan.parts):
                 raise NavigationError("只能在到点讲解期间选择有效段落。")
+            if s.cursor.end_part is not None and not s.cursor.first_part <= index < s.cursor.end_part:
+                raise NavigationError("已到本页讲稿的边界。")
+            if action == "play_from":
+                s.phase = "playing"
             s.cursor.part = index
             if s.phase == "error":
                 s.phase = "paused"
@@ -254,6 +279,8 @@ class TourController:
     def __init__(self, path: Path, navigation, dispatch):
         self.path, self.navigation, self.lock = path, navigation, dispatch
         self.screens = ScreenStore(path.with_name("screens.local.json"))
+        self.dialogue = TourDialogue(self)
+        self.require_anchor = False
         self.live = None
         self.thread = self.run = self.pending = self.anchor = None
         self.interrupt = Event()
@@ -276,7 +303,7 @@ class TourController:
         if not self.live:
             return None
         return {**self.live.model_dump(), "active": self.active, "switching": bool(self.pending),
-                "guide": self.run.status if self.run else None}
+                "guide": self.run.status if self.run else None, "dialogue": self.dialogue.status()}
 
     def verify(self, session_id, version, action):
         if session_id != (self.live.id if self.live else ""):
@@ -289,8 +316,9 @@ class TourController:
             raise NavigationError("请暂停当前节目再载入。")
         self._commit(Session(address=address, map_id=map_id, program=program))
         self.anchor = None
+        self.dialogue.reset()
 
-    def control(self, action, index=None, extra=None, part=None):
+    def control(self, action, index=None, extra=None, part=None, *, spoken=False, require_anchor=False):
         if not self.live:
             raise NavigationError("请先载入节目。")
         if self.pending and action not in {"pause", "stop"}:
@@ -298,18 +326,27 @@ class TourController:
         if not self.active and action == "pause":
             return
         proposed = self.live.transition(action, index, extra, part)
+        if not spoken:
+            self.dialogue.invalidate()
+            if action not in {"skip_part", "restore_part"}:
+                self.dialogue.paused_trip = None
+        if action == "pause" and not self.pending:
+            self.dialogue.paused(self.live)
         # Editing later paragraphs must not cancel navigation, speech, or a pending display gate.
         if action in {"skip_part", "restore_part"} and proposed.cursor == self.live.cursor and proposed.phase == self.live.phase:
             self._commit(proposed)
             return
         if proposed.phase == "playing":
             self.screens.catalog.check_program(proposed.program, playing=True)
+        if action == "restart":
+            self.dialogue.reset()
         if self.active:
             self.pending = proposed
             self.interrupt.set()
             return
         self._commit(proposed)
         if proposed.phase == "playing":
+            self.require_anchor = require_anchor
             self.interrupt = Event()
             self.active = True
             self.thread = Thread(target=self._worker, name="a3u-tour", daemon=True)
@@ -364,6 +401,11 @@ class TourController:
             at_station = s.cursor.part is not None and self._still_here(robot, point)
         if self.interrupt.is_set():
             raise Stopped
+        # A voice request to speak in place must never become a new trip when
+        # the pose has changed. Normal progression resumes after this station.
+        if self.require_anchor and not at_station:
+            raise NavigationError("站位已变化，请工作人员在播放台核对后继续。")
+        self.require_anchor = False
 
         def check_target(topo):
             point.check_topology(topo)
@@ -381,7 +423,9 @@ class TourController:
         self.task_id = task["id"]
         run = GuideRun(nav, s.address, s.map_id, point, plan, assets, self.task_id,
                        stop=self.interrupt, first_part=s.cursor.part or 0, checkpoint=self._checkpoint,
-                       screens=self.screens.catalog, only_part=s.cursor.only_part)
+                       screens=self.screens.catalog, only_part=s.cursor.only_part,
+                       end_part=s.cursor.end_part, on_display=self.dialogue.displayed,
+                       on_spoken=self.dialogue.spoken)
         self.run = run
         run.execute()
         if run.station_pose:

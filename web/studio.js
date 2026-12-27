@@ -121,6 +121,7 @@ window.studio = (() => {
     const ref=item?.display;
     const commands=!valid?"":item?
       tourButton("play_part","单独播放这段","button",blocked)+
+      (i>=0&&item.display?tourButton("play_page","单独播放这页","button",blocked):"")+
       (i<0?"":tourButton("start_part","从这儿开始播放","button primary",blocked||skipped)+
        tourButton(skipped?"restore_part":"skip_part",skipped?"恢复这段":"跳过这段","button skip-toggle",blocked||atEnd(live))):
       tourButton("single","单独播放本站","button",blocked)+(i<0?"":tourButton("jump","从本站开始播放","button primary",blocked));

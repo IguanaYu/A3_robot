@@ -115,7 +115,7 @@
        ${[...new Set([s.point,...(snapshot?.points||[]).map(v=>v.name)].filter(Boolean))].map(v=>`<option ${v===s.point?"selected":""}>${safe(v)}</option>`).join("")}</select></label></div>
       <div class="tour-row spread"><b>页面目录</b>${action("remove","删除屏幕","link danger")}</div>
       <p class="hint">播控页码从 1 开始。调整列表顺序不改页码。关联数量按当前地图的节目统计。</p>
-      ${s.pages.map((p,i)=>`<div class="hall-page"><div class="hall-order">${i?action("up:"+i,"↑","link"):""}${i<s.pages.length-1?action("down:"+i,"↓","link"):""}</div>${input(i+":name","页面名称",p.name)}
+      ${s.pages.map((p,i)=>`<div class="hall-page"><div class="hall-order">${i?action("up:"+i,"↑","link"):""}${i<s.pages.length-1?action("down:"+i,"↓","link"):""}</div><div>${input(i+":name","页面名称",p.name)}${input(i+":alias","语音别名（顿号分隔）",p.alias||"")}</div>
       ${input(i+":number","播控页码",p.number,"number")}
       <div><label class="hall-photo">${p.photo?'<img alt="更换参考图" src="'+safe(p.photo)+'">':"导入参考图"}<input hidden type="file" accept="image/png,image/jpeg,image/webp" data-photo="${i}"></label>
         ${p.photo?action("clear:"+i,"移除图片","link danger"):""}</div>

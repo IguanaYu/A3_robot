@@ -1,0 +1,22 @@
+#dialogue {padding:14px 18px;margin:0 0 16px;position:relative}
+.dialogue-bar,#simulate-speech,#speech-binding,#speech-presets,#speech-context {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dialogue-bar h2 {font-size:16px;margin-right:6px}
+#simulate-speech,#speech-binding {flex:1;min-width:0}
+#utterance,#speech-agent {height:38px;min-width:0;font:inherit;font-size:14px;border-radius:8px;border:1px solid #bfd2c4;background:white;color:inherit;padding:0 10px}
+#utterance {flex:1;max-width:560px}
+#speech-agent {max-width:100%}
+#speech-toggle[aria-pressed=true] {background:var(--green-bg);color:var(--accent)}
+#speech-presets {gap:4px 16px;margin-top:8px}
+#speech-presets .link {font-size:13px;padding:4px 0}
+#speech-context {border-top:1px solid var(--border);padding-top:10px;gap:6px 24px;margin-top:10px;font-size:13px;overflow-wrap:anywhere}
+#speech-context b {margin-right:8px;color:var(--accent)}
+#speech-reply,#speech-log {font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+#speech-reply {margin-top:5px}
+#speech-records summary {font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;padding:6px}
+#speech-log {position:absolute;right:12px;z-index:10;background:#fff;box-shadow:0 8px 24px #183e2821;border:1px solid var(--border);padding:16px;border-radius:12px;width:min(510px,95%);max-height:48vh;overflow:auto}
+#speech-log ul,#speech-log ol {padding-left:20px;margin:5px 0 12px}
+@media(max-width:760px){
+  #simulate-speech,#speech-binding {flex-basis:100%;order:3}
+  .dialogue-bar {justify-content:space-between}
+  #dialogue {padding:10px 12px}
+}

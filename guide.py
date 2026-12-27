@@ -167,7 +167,8 @@ class GuideRun:
     """One immutable plan per mission. Only the worker issues playback commands."""
 
     def __init__(self, navigation, address, map_id, point, plan, assets, task_id=None,
-                 *, stop=None, checkpoint=None, first_part=0, screens=None, only_part=False):
+                 *, stop=None, checkpoint=None, first_part=0, screens=None, only_part=False,
+                 end_part=None, on_display=None, on_spoken=None):
         self.navigation = navigation
         self.address = address
         self.map_id = map_id
@@ -179,6 +180,9 @@ class GuideRun:
         self.checkpoint = checkpoint
         self.first_part = first_part
         self.only_part = only_part
+        self.end_part = end_part
+        self.on_display = on_display
+        self.on_spoken = on_spoken
         self.screens = screens
         self.display_confirmed = Event()
         self.last_display = None
@@ -211,7 +215,7 @@ class GuideRun:
                     self.check()
                 # Detect stability on arrival, for motion previews, and after a motion.
                 settle = self.task_id is not None
-                end = self.first_part + 1 if self.only_part else len(self.plan.parts)
+                end = self.first_part + 1 if self.only_part else self.end_part or len(self.plan.parts)
                 for index in range(self.first_part, end):
                     part = self.plan.parts[index]
                     if self.checkpoint and self.checkpoint(index) is False:
@@ -389,6 +393,8 @@ class GuideRun:
         info = dict(label=label, token=uuid.uuid4().hex, waiting=manual,
                     state="已发送，待人工核对" if manual else "已发送，等待切页")
         self.update(phase="display", display=info, message=info["state"], voice="", motion="", face="")
+        if self.on_display:
+            self.on_display(target, info["state"])
         if manual:
             while not self.display_confirmed.is_set():
                 self.wait(0.1)
@@ -398,6 +404,8 @@ class GuideRun:
         self.update(display={**info, "waiting": False,
                              "state": "已人工核对" if manual else "已发送，画面未核实"})
         self.last_display = target
+        if self.on_display:
+            self.on_display(target, self.status["display"]["state"])
 
     def play_segment(self, part, index):
         self.check_station()
@@ -410,6 +418,8 @@ class GuideRun:
             while self.trace:
                 self.check()
                 state = self.voice_status()
+                if self.on_spoken and state in TTS_STARTED | {"TTSStatusType_End"}:
+                    self.on_spoken(index)
                 if state in TTS_STARTED:
                     break
                 if not self.trace and (part.motion or part.face):

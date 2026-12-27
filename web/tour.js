@@ -340,6 +340,7 @@ function renderTour() {
   $("tour-side").hidden=!play;
   $("script-panel").hidden=!edit;
   $("play-screen").hidden=!play;
+  window.renderDialogue?.(play ? live : null);
   $("route-stops").hidden=!(edit||play);
   $("point-panel").hidden=Boolean(play);
   $("station-controls").hidden=!edit;
@@ -429,9 +430,10 @@ async function controlTour(action, index=null, program=null) {
     action, session_id:live?.id||"", version:live?.version||"", index};
   if (program) Object.assign(data,{program_id:program.id,revision:program.revision});
   const editingSkip=action==="skip_part" || action==="restore_part";
-  if (["jump","single","play_part","start_part"].includes(action) || editingSkip) {
+  if (["jump","single","play_part","play_page","start_part"].includes(action) || editingSkip) {
     const {point,i,part}=studio.focus(live);
-    if(action.endsWith("_part"))data.part=part;
+    if(action.endsWith("_part")||action==="play_page")data.part=part;
+    if(action==="play_page" && !window.offlineLab && !confirm("单独播放这一页，必要时机器人会先前往「"+point.name+"」。确认继续吗？"))return;
     if (i>=0) data.index=i;
     else if (["single","play_part"].includes(action) && snapshot.guides[point.id])
       Object.assign(data,{point, revision:snapshot.guides[point.id].revision});

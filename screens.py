@@ -21,9 +21,13 @@ class Binding(BaseModel):
 class Page(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=80)
+    alias: str = Field(default="", max_length=160)
     number: int = Field(strict=True, ge=1, le=65536)
     photo: str = Field(default="", max_length=2_000_100,
                        pattern=r"^(?:data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+)?$")
+
+    def binding(self, screen):
+        return Binding(screen=screen.id, page=self.id, target=f"{screen.ip}:{screen.port}/{self.number}")
 
 
 class Screen(BaseModel):
