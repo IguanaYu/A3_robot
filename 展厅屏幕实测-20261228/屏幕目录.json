@@ -1,0 +1,329 @@
+{
+  "revision": "bf6a9627787b4032a426e45b120e7103",
+  "mode": "delay",
+  "delay_ms": 1500,
+  "screens": [
+    {
+      "id": "cad3029d66d046ac894e0e9d3025a06e",
+      "name": "公司介绍",
+      "alias": "1号屏",
+      "point": "屏幕1",
+      "ip": "10.7.101.245",
+      "port": 19059,
+      "pages": [
+        {
+          "id": "2c4130a72f7e401d843ee81aa08a8b50",
+          "name": "公司荣誉",
+          "alias": "荣誉介绍",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "fc317f0aac304a3eb30cc18e11551b7a",
+          "name": "专业资质",
+          "alias": "公司资质、资质介绍",
+          "number": 3,
+          "photo": ""
+        },
+        {
+          "id": "29c16eba6857499095fb3429e10d9cd5",
+          "name": "知识产权",
+          "alias": "知识产权介绍",
+          "number": 4,
+          "photo": ""
+        },
+        {
+          "id": "049d9fde874f4ddc91efc5ac680734b0",
+          "name": "公司介绍",
+          "alias": "公司简介、介绍一下公司",
+          "number": 5,
+          "photo": ""
+        }
+      ]
+    },
+    {
+      "id": "c34c54a271d8449c9454366b6b46e40b",
+      "name": "发展历程",
+      "alias": "2号屏",
+      "point": "屏幕2",
+      "ip": "10.7.101.244",
+      "port": 19059,
+      "pages": [
+        {
+          "id": "c50eaa49854e4ba09f89dadf60c4c906",
+          "name": "发展历程",
+          "alias": "",
+          "number": 1,
+          "photo": ""
+        },
+        {
+          "id": "d2d1f507d894489ca648dfba3259a4cf",
+          "name": "2015-2018",
+          "alias": "",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "36eb3e4b312a4035bbb7e154d7108bfc",
+          "name": "2019-2020",
+          "alias": "",
+          "number": 3,
+          "photo": ""
+        },
+        {
+          "id": "5e0783aa221141629f19e3c118fdb5ea",
+          "name": "2021-2022",
+          "alias": "",
+          "number": 4,
+          "photo": ""
+        },
+        {
+          "id": "e118759bc4a849b3b58f7482d10f1056",
+          "name": "2023-2024",
+          "alias": "",
+          "number": 5,
+          "photo": ""
+        },
+        {
+          "id": "13b00dc87adc4391ac44742012333e4f",
+          "name": "2025年",
+          "alias": "",
+          "number": 6,
+          "photo": ""
+        }
+      ]
+    },
+    {
+      "id": "55f24ccb539f4183859c83ed20cbef16",
+      "name": "科技矩阵",
+      "alias": "3号屏",
+      "point": "屏幕3",
+      "ip": "10.7.101.243",
+      "port": 19059,
+      "pages": [
+        {
+          "id": "15b85cbdcd1c40e2ba844ec8522b99e2",
+          "name": "王总介绍",
+          "alias": "",
+          "number": 1,
+          "photo": ""
+        },
+        {
+          "id": "af3708721a594ba5ae0eaef01aed8cad",
+          "name": "专家介绍",
+          "alias": "",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "5dcd3d7883a247c1b1af75e324a7822a",
+          "name": "更多专家",
+          "alias": "",
+          "number": 3,
+          "photo": ""
+        },
+        {
+          "id": "89763a5b2c6b42ecb02d04ea53610519",
+          "name": "王总个人介绍",
+          "alias": "",
+          "number": 4,
+          "photo": ""
+        }
+      ]
+    },
+    {
+      "id": "2adccfd78b8141f185ee088761e14650",
+      "name": "核心技术能力",
+      "alias": "4号屏",
+      "point": "屏幕4",
+      "ip": "10.7.101.240",
+      "port": 19059,
+      "pages": [
+        {
+          "id": "f2627e2c6ff4427885a1b9523eed5b20",
+          "name": "大模型基础平台",
+          "alias": "",
+          "number": 1,
+          "photo": ""
+        },
+        {
+          "id": "e4b47d64eae24e38939787d30b1c48b9",
+          "name": "数据能力",
+          "alias": "",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "c8e385f1e39747afac721d9e3466168c",
+          "name": "安全能力",
+          "alias": "",
+          "number": 3,
+          "photo": ""
+        },
+        {
+          "id": "efbcda37a1744f35991c9abb17edbd8d",
+          "name": "AI能力",
+          "alias": "",
+          "number": 4,
+          "photo": ""
+        }
+      ]
+    },
+    {
+      "id": "e3a1dbe4eca243af9651cfb2ff2ded95",
+      "name": "智慧浪潮",
+      "alias": "5号屏",
+      "point": "屏幕5",
+      "ip": "10.7.101.241",
+      "port": 19059,
+      "pages": [
+        {
+          "id": "1ba68a78547145dba27d56a1f46a35c2",
+          "name": "AI加政务",
+          "alias": "",
+          "number": 1,
+          "photo": ""
+        },
+        {
+          "id": "9433f228ae1b4187bb7b1f696f148090",
+          "name": "AI加企业",
+          "alias": "",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "e9c1e92811e94914b68db97acade3a14",
+          "name": "AI加能源",
+          "alias": "",
+          "number": 3,
+          "photo": ""
+        },
+        {
+          "id": "1bf4839d9470460a8da8519a5f3c9c03",
+          "name": "AI加煤炭",
+          "alias": "",
+          "number": 4,
+          "photo": ""
+        },
+        {
+          "id": "a5182f14c7ce4342b38e4a3221654281",
+          "name": "AI加文旅",
+          "alias": "",
+          "number": 5,
+          "photo": ""
+        },
+        {
+          "id": "12964f807e43455497dc7c55ead9b0c6",
+          "name": "产教融合",
+          "alias": "",
+          "number": 6,
+          "photo": ""
+        },
+        {
+          "id": "9ac9b44bdd924dba802cde0093562418",
+          "name": "具身智能",
+          "alias": "",
+          "number": 7,
+          "photo": ""
+        },
+        {
+          "id": "addd95decde5437dace37850b58de83a",
+          "name": "价值回响",
+          "alias": "",
+          "number": 8,
+          "photo": ""
+        },
+        {
+          "id": "9bda8a39f1c74e778c243142055dc109",
+          "name": "数字孪生加水利",
+          "alias": "",
+          "number": 9,
+          "photo": ""
+        }
+      ]
+    },
+    {
+      "id": "56a2289431974f61927ddb13404bc097",
+      "name": "创新生态",
+      "alias": "6号屏",
+      "point": "屏幕6",
+      "ip": "10.7.101.242",
+      "port": 19059,
+      "pages": [
+        {
+          "id": "854d6e0f69f64d478282c4b6faaaf79a",
+          "name": "合作伙伴",
+          "alias": "",
+          "number": 1,
+          "photo": ""
+        },
+        {
+          "id": "6fc5b3de32f14423af6659ba3a9d46af",
+          "name": "清华大学",
+          "alias": "",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "77fb36df9a164e5aa2988b050394bcc9",
+          "name": "太原理工大学",
+          "alias": "",
+          "number": 3,
+          "photo": ""
+        },
+        {
+          "id": "bcfa6c722fb14880ae63ec301e16870a",
+          "name": "阿里云计算有限公司",
+          "alias": "",
+          "number": 4,
+          "photo": ""
+        },
+        {
+          "id": "1bba2da53a5c44228a7ad68d00078c18",
+          "name": "华为技术有限公司",
+          "alias": "",
+          "number": 5,
+          "photo": ""
+        },
+        {
+          "id": "1aaa26dcdbec442db731d75ff5da8e8c",
+          "name": "500加政企客户",
+          "alias": "",
+          "number": 6,
+          "photo": ""
+        }
+      ]
+    },
+    {
+      "id": "7c7b3cda247f4d5c829c759d9aeda875",
+      "name": "未来展望",
+      "alias": "7号屏",
+      "point": "",
+      "ip": "10.7.101.247",
+      "port": 18959,
+      "pages": [
+        {
+          "id": "d73ff6c549724ffcb9e8ca868105166f",
+          "name": "未来展望",
+          "alias": "",
+          "number": 1,
+          "photo": ""
+        },
+        {
+          "id": "d4e17355f0e44eefb73ed33d922ce13d",
+          "name": "新生儿视频",
+          "alias": "",
+          "number": 2,
+          "photo": ""
+        },
+        {
+          "id": "816423ae2840406f93ef3bf18aaed8e5",
+          "name": "园区视频",
+          "alias": "",
+          "number": 3,
+          "photo": ""
+        }
+      ]
+    }
+  ]
+}

@@ -68,6 +68,471 @@
           }
         ]
       }
+    },
+    "1798166975621": {
+      "6600c59b72f146a893d07f9b9f63344d": {
+        "id": "6600c59b72f146a893d07f9b9f63344d",
+        "revision": "51efd377ddfa4857953fd0858e6c7cbb",
+        "name": "一楼展厅 · 标准接待",
+        "stops": [
+          {
+            "point": {
+              "id": "1",
+              "name": "屏幕1",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 143.0,
+              "v": 560.0
+            },
+            "plan": {
+              "travelText": "各位来宾，欢迎参观我们的展厅。请随我到第一块屏幕，展览从这里开始。",
+              "parts": [
+                {
+                  "display": {
+                    "screen": "cad3029d66d046ac894e0e9d3025a06e",
+                    "page": "049d9fde874f4ddc91efc5ac680734b0",
+                    "target": "10.7.101.245:19059/5"
+                  },
+                  "text": "这边是公司介绍屏。先请看公司的基本情况。",
+                  "motion": "3576afc2-5d82-4d9e-8f01-0006f0c42dd3",
+                  "face": "5515745f-b8c0-44e5-98e9-950bdd7d6486",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "cad3029d66d046ac894e0e9d3025a06e",
+                    "page": "2c4130a72f7e401d843ee81aa08a8b50",
+                    "target": "10.7.101.245:19059/2"
+                  },
+                  "text": "这一页展示的是公司获得的主要荣誉。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "cad3029d66d046ac894e0e9d3025a06e",
+                    "page": "fc317f0aac304a3eb30cc18e11551b7a",
+                    "target": "10.7.101.245:19059/3"
+                  },
+                  "text": "接下来是公司的专业资质。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "cad3029d66d046ac894e0e9d3025a06e",
+                    "page": "29c16eba6857499095fb3429e10d9cd5",
+                    "target": "10.7.101.245:19059/4"
+                  },
+                  "text": "这一页是公司的知识产权成果。公司介绍就到这里，请随我往这边走。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "3576afc2-5d82-4d9e-8f01-0006f0c42dd3": "点头认可",
+              "5515745f-b8c0-44e5-98e9-950bdd7d6486": "讲话中(科技风)"
+            }
+          },
+          {
+            "point": {
+              "id": "2",
+              "name": "屏幕2",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 60.0,
+              "v": 506.0
+            },
+            "plan": {
+              "travelText": "前面这块屏幕展示的是公司的发展历程。",
+              "parts": [
+                {
+                  "display": {
+                    "screen": "c34c54a271d8449c9454366b6b46e40b",
+                    "page": "c50eaa49854e4ba09f89dadf60c4c906",
+                    "target": "10.7.101.244:19059/1"
+                  },
+                  "text": "这里按时间顺序展示公司的发展历程，从 2015 年一直到现在。",
+                  "motion": "2493ed4e-1065-4b0d-a1ab-6f11716d41b0",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "c34c54a271d8449c9454366b6b46e40b",
+                    "page": "d2d1f507d894489ca648dfba3259a4cf",
+                    "target": "10.7.101.244:19059/2"
+                  },
+                  "text": "先看 2015 到 2018 年。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "c34c54a271d8449c9454366b6b46e40b",
+                    "page": "36eb3e4b312a4035bbb7e154d7108bfc",
+                    "target": "10.7.101.244:19059/3"
+                  },
+                  "text": "然后是 2019 到 2020 年。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "c34c54a271d8449c9454366b6b46e40b",
+                    "page": "5e0783aa221141629f19e3c118fdb5ea",
+                    "target": "10.7.101.244:19059/4"
+                  },
+                  "text": "接着是 2021 到 2022 年。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "c34c54a271d8449c9454366b6b46e40b",
+                    "page": "e118759bc4a849b3b58f7482d10f1056",
+                    "target": "10.7.101.244:19059/5"
+                  },
+                  "text": "再到 2023 到 2024 年。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "c34c54a271d8449c9454366b6b46e40b",
+                    "page": "13b00dc87adc4391ac44742012333e4f",
+                    "target": "10.7.101.244:19059/6"
+                  },
+                  "text": "最后是 2025 年。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "2493ed4e-1065-4b0d-a1ab-6f11716d41b0": "双手讲解1"
+            }
+          },
+          {
+            "point": {
+              "id": "3",
+              "name": "屏幕3",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 33.0,
+              "v": 534.0
+            },
+            "plan": {
+              "travelText": "接下来请随我看科技矩阵屏。",
+              "parts": [
+                {
+                  "display": {
+                    "screen": "55f24ccb539f4183859c83ed20cbef16",
+                    "page": "15b85cbdcd1c40e2ba844ec8522b99e2",
+                    "target": "10.7.101.243:19059/1"
+                  },
+                  "text": "这一页介绍王总。",
+                  "motion": "2493ed4e-1065-4b0d-a1ab-6f11716d41b0",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "55f24ccb539f4183859c83ed20cbef16",
+                    "page": "af3708721a594ba5ae0eaef01aed8cad",
+                    "target": "10.7.101.243:19059/2"
+                  },
+                  "text": "接下来是专家介绍。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "55f24ccb539f4183859c83ed20cbef16",
+                    "page": "5dcd3d7883a247c1b1af75e324a7822a",
+                    "target": "10.7.101.243:19059/3"
+                  },
+                  "text": "这里还有更多专家的介绍。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "2493ed4e-1065-4b0d-a1ab-6f11716d41b0": "双手讲解1"
+            }
+          },
+          {
+            "point": {
+              "id": "4",
+              "name": "屏幕4",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 50.0,
+              "v": 726.0
+            },
+            "plan": {
+              "travelText": "下面我们来看核心技术能力屏。",
+              "parts": [
+                {
+                  "display": {
+                    "screen": "2adccfd78b8141f185ee088761e14650",
+                    "page": "f2627e2c6ff4427885a1b9523eed5b20",
+                    "target": "10.7.101.240:19059/1"
+                  },
+                  "text": "这里展示的是公司的大模型基础平台。",
+                  "motion": "2493ed4e-1065-4b0d-a1ab-6f11716d41b0",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "2adccfd78b8141f185ee088761e14650",
+                    "page": "e4b47d64eae24e38939787d30b1c48b9",
+                    "target": "10.7.101.240:19059/2"
+                  },
+                  "text": "第二项是数据能力。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "2adccfd78b8141f185ee088761e14650",
+                    "page": "c8e385f1e39747afac721d9e3466168c",
+                    "target": "10.7.101.240:19059/3"
+                  },
+                  "text": "第三项是安全能力。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "2adccfd78b8141f185ee088761e14650",
+                    "page": "efbcda37a1744f35991c9abb17edbd8d",
+                    "target": "10.7.101.240:19059/4"
+                  },
+                  "text": "最后是 AI 能力。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "2493ed4e-1065-4b0d-a1ab-6f11716d41b0": "双手讲解1"
+            }
+          },
+          {
+            "point": {
+              "id": "5",
+              "name": "屏幕5",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 74.0,
+              "v": 913.0
+            },
+            "plan": {
+              "travelText": "前面是智慧浪潮屏，介绍各行业的应用。",
+              "parts": [
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "1ba68a78547145dba27d56a1f46a35c2",
+                    "target": "10.7.101.241:19059/1"
+                  },
+                  "text": "首先是 AI 加政务。",
+                  "motion": "2493ed4e-1065-4b0d-a1ab-6f11716d41b0",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "9433f228ae1b4187bb7b1f696f148090",
+                    "target": "10.7.101.241:19059/2"
+                  },
+                  "text": "然后是 AI 加企业。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "e9c1e92811e94914b68db97acade3a14",
+                    "target": "10.7.101.241:19059/3"
+                  },
+                  "text": "这是 AI 加能源。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "1bf4839d9470460a8da8519a5f3c9c03",
+                    "target": "10.7.101.241:19059/4"
+                  },
+                  "text": "接下来是 AI 加煤炭。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "a5182f14c7ce4342b38e4a3221654281",
+                    "target": "10.7.101.241:19059/5"
+                  },
+                  "text": "再看 AI 加文旅。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "12964f807e43455497dc7c55ead9b0c6",
+                    "target": "10.7.101.241:19059/6"
+                  },
+                  "text": "这一页是产教融合。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "9ac9b44bdd924dba802cde0093562418",
+                    "target": "10.7.101.241:19059/7"
+                  },
+                  "text": "然后是具身智能。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "addd95decde5437dace37850b58de83a",
+                    "target": "10.7.101.241:19059/8"
+                  },
+                  "text": "这一页是价值回响。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "e3a1dbe4eca243af9651cfb2ff2ded95",
+                    "page": "9bda8a39f1c74e778c243142055dc109",
+                    "target": "10.7.101.241:19059/9"
+                  },
+                  "text": "最后是数字孪生加水利。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "2493ed4e-1065-4b0d-a1ab-6f11716d41b0": "双手讲解1"
+            }
+          },
+          {
+            "point": {
+              "id": "6",
+              "name": "屏幕6",
+              "type": "NaviPointType_NAVI_POINT",
+              "u": 290.0,
+              "v": 930.0
+            },
+            "plan": {
+              "travelText": "最后请随我到创新生态屏。",
+              "parts": [
+                {
+                  "display": {
+                    "screen": "56a2289431974f61927ddb13404bc097",
+                    "page": "854d6e0f69f64d478282c4b6faaaf79a",
+                    "target": "10.7.101.242:19059/1"
+                  },
+                  "text": "这里展示的是公司的合作伙伴。",
+                  "motion": "2493ed4e-1065-4b0d-a1ab-6f11716d41b0",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "56a2289431974f61927ddb13404bc097",
+                    "page": "6fc5b3de32f14423af6659ba3a9d46af",
+                    "target": "10.7.101.242:19059/2"
+                  },
+                  "text": "首先是清华大学。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "56a2289431974f61927ddb13404bc097",
+                    "page": "77fb36df9a164e5aa2988b050394bcc9",
+                    "target": "10.7.101.242:19059/3"
+                  },
+                  "text": "然后是太原理工大学。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "56a2289431974f61927ddb13404bc097",
+                    "page": "bcfa6c722fb14880ae63ec301e16870a",
+                    "target": "10.7.101.242:19059/4"
+                  },
+                  "text": "接下来是阿里云计算有限公司。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "56a2289431974f61927ddb13404bc097",
+                    "page": "1bba2da53a5c44228a7ad68d00078c18",
+                    "target": "10.7.101.242:19059/5"
+                  },
+                  "text": "还有华为技术有限公司。",
+                  "motion": "",
+                  "face": "",
+                  "cues": []
+                },
+                {
+                  "display": {
+                    "screen": "56a2289431974f61927ddb13404bc097",
+                    "page": "1aaa26dcdbec442db731d75ff5da8e8c",
+                    "target": "10.7.101.242:19059/6"
+                  },
+                  "text": "这一页展示的是超过五百家政企客户。今天的参观到这里就结束了，感谢大家。",
+                  "motion": "027bf928-60bf-4b5a-b6dc-ab8f9f61904d",
+                  "face": "",
+                  "cues": []
+                }
+              ]
+            },
+            "labels": {
+              "2493ed4e-1065-4b0d-a1ab-6f11716d41b0": "双手讲解1",
+              "027bf928-60bf-4b5a-b6dc-ab8f9f61904d": "讲解告别"
+            }
+          }
+        ]
+      }
     }
   }
 }
