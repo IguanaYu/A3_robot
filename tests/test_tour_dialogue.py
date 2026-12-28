@@ -1,4 +1,5 @@
 """Shared SDK and offline dialogue path with deterministic audio, navigation and screens."""
+import json
 import tempfile
 import time
 import unittest
@@ -7,10 +8,13 @@ from pathlib import Path
 from threading import Event, Thread
 from unittest.mock import Mock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 import app
+from deepseek_client import ChatFallback, DeepSeekClient, DeepSeekError
 from guide import GuideRun
+from offline_workbench import SimulationChat
 from screens import Catalog
 from tour import TourController
 from virtual_robot import DEVICE, Robot, sandbox
@@ -95,6 +99,201 @@ class DialogueTests(unittest.TestCase):
             self.assertEqual(self.robot.speech[-1], self.lines[step])
         self.assertEqual(self.robot.goals, [1])
         self.assertFalse(self.tour.live.skipped_parts)
+
+    def test_turn_snapshot_preserves_page_and_exact_excerpt(self):
+        self.start(3)
+        result = self.say("这页讲了什么？")
+        self.assertEqual(result["delivery"], "simulated")
+        self.assertEqual(result["screen"], "企业屏 · 专精特新企业")
+        self.assertEqual(result["reply"], "企业屏 · 专精特新企业。讲稿3")
+        self.assertIn("第 4 段", result["origin"])
+        self.assertEqual(result["deepseek"], "未调用")
+        self.assertEqual(result["part"], 3)
+        self.assertIn("这页", result["rules"][0])
+        self.assertIn("什么", result["rules"][1])
+        self.say("看看上一页")
+        self.assertNotEqual(self.memory.status()["screen"], result["screen"])
+        self.assertEqual(self.memory.status()["turns"][0], result)
+        new = self.say("这页讲了什么")
+        self.assertIn("本页首段文字", new["origin"])
+        self.assertIn("讲稿0", new["reply"])
+
+    def test_short_switch_reply_and_actual_catalogue_page_number(self):
+        self.start(0)
+        changed = self.say("切换到下一页看一下")
+        self.assertEqual(changed["reply"], "正在切换页面。")
+        self.assertIn("专精特新企业", changed["screen_result"])
+        self.assertEqual(changed["page_number"], 12)
+        self.assertEqual(self.tour.live.main.part, 0)
+        for text in ("好当前是第几页", "好，当前是第几页？", "这是哪一页", "现在页码是多少", "第几页了"):
+            turn = self.say(text)
+            self.assertEqual(turn["action"], "page_number")
+            self.assertEqual(turn["reply"], "当前是第12页。")
+            self.assertEqual(turn["deepseek"], "未调用")
+        self.assertEqual(self.sent, [("a", 6), ("a", 12)])
+        self.assertEqual(self.say("这页讲了什么")["action"], "ask")
+        self.assertIn("还没有", self.say("二号屏当前是第几页")["reply"])
+        self.say("把二号屏切到产品参数")
+        self.assertEqual(self.say("一号屏当前是第几页")["reply"], "当前是第12页。")
+        self.assertEqual(self.say("二号屏当前是第几页")["reply"], "当前是第5页。")
+
+    def test_switch_failure_does_not_report_success_or_change_page(self):
+        self.start(0)
+        self.assertIn("第一页", self.say("看看上一页")["reply"])
+        with patch.object(Catalog, "send", side_effect=app.NavigationError("切页发送失败")):
+            self.assertEqual(self.say("切换到下一页")["reply"], "切页发送失败")
+        self.assertEqual(self.say("现在是第几页")["reply"], "当前是第6页。")
+
+    def test_screen_identity_and_current_page_references_stay_local(self):
+        self.catalog.screens[0].point = "2号屏"
+        self.catalog.screens[0].alias = ""
+        self.catalog.screens[1].alias = "四号屏"
+        self.start(3)
+        chat = Mock()
+        for text in ("当前是哪个屏幕", "这是什么屏幕", "现在讲的是哪块屏", "这是几号屏", "这页叫什么",
+                     "当前屏幕是什么", "2号屏当前是哪个页面"):
+            with self.subTest(text=text):
+                turn = self.memory.handle(text, self.tour.live.id, chat=chat)
+                self.assertEqual(turn["action"], "screen_info")
+                self.assertEqual(turn["reply"], "当前是2号屏「企业屏」，第12页「专精特新企业」。")
+        self.assertEqual(self.say("这个屏幕一共有几页")["reply"], "企业屏共有4页。")
+        for text in ("这一页主要讲了什么", "这个屏幕讲的是什么", "本页讲了什么", "现在在讲什么", "当前在介绍什么"):
+            with self.subTest(text=text):
+                turn = self.memory.handle(text, self.tour.live.id, chat=chat)
+                self.assertIn("讲稿3", turn["reply"])
+        chat.assert_not_called()
+        self.assertEqual(self.sent, [("a",12)])
+        self.assertEqual(self.tour.live.main.part, 3)
+
+    def test_replay_this_screen_respects_manual_display_and_main_progress(self):
+        self.start(5)
+        self.say("看看上一页")
+        for phrase in ("重新讲一下这个屏幕吧", "再讲一遍这块屏幕", "请重讲当前页面"):
+            with self.subTest(text=phrase):
+                before = len(self.robot.speech)
+                result = self.say(phrase)
+                self.assertEqual(result["action"], "page")
+                self.until(lambda: len(self.robot.speech) > before)
+                self.assertEqual(self.robot.speech[-1], "讲稿2")
+                self.assertEqual(self.tour.live.main.part, 5)
+        self.assertEqual(self.robot.goals, [1])
+
+    def test_page_question_uses_display_not_cursor_for_model_and_offline(self):
+        self.tour.live.station.plan.parts[3].text = "点击标记可以查看巡检记录。"
+        self.start(5)
+        self.say("看看上一页")
+        self.assertIn("巡检记录", self.say("这页怎么查巡检记录？")["reply"])
+        question = "这页的标记可以做什么？"
+        chat = Mock(return_value="点击标记可以查看巡检记录。")
+        result = self.memory.handle(question, self.tour.live.id, chat=chat)
+        self.assertEqual(result["action"], "page_question")
+        self.assertEqual(result["origin"], "DeepSeek")
+        snapshot = result["model_context"]
+        chat.assert_called_once_with(question, context=snapshot)
+        self.assertEqual(snapshot["当前画面"]["页码"], 12)
+        self.assertEqual(snapshot["本页讲稿摘录"], ["讲稿2", "点击标记可以查看巡检记录。"])
+        self.assertEqual(snapshot["讲解进度"], "第6段")
+        self.say("看看上一页")
+        self.assertEqual(snapshot["当前画面"]["页码"], 12)
+        self.assertEqual(self.tour.live.main.part, 5)
+
+    def test_live_model_gets_bounded_current_page_data_only(self):
+        self.start(3)
+        self.tour.live.station.plan.parts[2].text = "材料" * 500
+        requests = []
+        def serve(request):
+            requests.append(request)
+            return httpx.Response(200, json={"choices":[{"message":{"content":"我在介绍企业。"}}]})
+        model = DeepSeekClient("test-only", transport=httpx.MockTransport(serve))
+        session = VoiceSession(None, None, None, chat_client=model)
+        session.auth(0)
+        session.robot_state("a3", True)
+        session.set_program("a3", self.tour.live.id, self.memory.handle)
+        sent = []
+        session.receive("a3", "evt", "你在做什么", sent.append)
+        self.until(lambda: sent)
+        self.assertEqual(sent, ["我在介绍企业。"])
+        messages = json.loads(requests[0].content)["messages"]
+        self.assertEqual(messages[-1], {"role":"user", "content":"你在做什么"})
+        self.assertEqual(messages[1]["role"], "user")
+        ctx = json.loads(messages[1]["content"])
+        self.assertEqual(ctx["站点"], self.tour.live.station.point.name)
+        self.assertEqual(ctx["提问时状态"], "播放中")
+        self.assertEqual(ctx["当前画面"]["屏幕"], "企业屏")
+        self.assertEqual(ctx["当前画面"]["页面"], "专精特新企业")
+        self.assertEqual(ctx["当前画面"]["页码"], 12)
+        self.assertLessEqual(len("".join(ctx["本页讲稿摘录"])), 600)
+        self.assertIn("讲稿3", ctx["本页讲稿摘录"])
+        for item in ("127.0.0.", "讲稿4", "讲稿0", "产品屏", "offline.invalid", "test-only"):
+            self.assertNotIn(item, messages[1]["content"])
+        session.close()
+
+    def test_simulation_chat_switch_and_local_priority(self):
+        self.start(2)
+        config = self.root / "local.json"
+        config.write_text('{"deepseek":{"api_key":"offline-test"}}')
+        model = SimulationChat(self.root, config)
+        self.stack.enter_context(patch.object(app.app.state, "simulation_chat", model, create=True))
+        chat = self.stack.enter_context(patch.object(model.client, "chat", return_value="测试回答"))
+        endpoint = "/api/tour/simulate/chat"
+        self.assertFalse(model.enabled)
+        self.say("你是谁")
+        self.assertTrue(self.client.post(endpoint, json={"enabled":True}).json()["enabled"])
+        self.assertTrue(SimulationChat(self.root, config).enabled)
+        report = self.client.get("/api/navigation/task").json()["simulation_chat"]
+        self.assertEqual(set(report), {"available","enabled","model"})
+        self.say("好当前是第几页")
+        self.say("这页讲了什么")
+        self.say("看看上一页")
+        chat.assert_not_called()
+        result = self.say("你是谁")
+        self.assertEqual(result["reply"], "测试回答")
+        self.assertEqual(result["origin"], "DeepSeek")
+        self.assertEqual(result["delivery"], "simulated")
+        self.assertFalse(self.client.post(endpoint, json={"enabled":False}).json()["enabled"])
+        self.say("再介绍一下自己好吗")
+        chat.assert_called_once_with("你是谁", context=result["model_context"])
+        self.assertEqual(result["model_context"]["当前画面"]["页码"], 6)
+        app.app.state.offline=False
+        self.assertEqual(self.client.post(endpoint, json={"enabled":True}).status_code, 403)
+
+    def test_playback_feedback_is_not_a_spoken_answer(self):
+        self.start(2)
+        missed = self.say("哦哦继续吧")
+        self.assertEqual(missed["phrase"], "哦哦继续")
+        self.assertEqual(missed["origin"], "本地固定提示")
+        self.assertIn("未匹配", missed["rules"][-1])
+        self.assertIn("未调用", missed["deepseek"])
+        resumed = self.say("继续")
+        self.assertEqual(resumed["delivery"], "playback")
+        self.assertEqual(resumed["reply"], "继续原节目")
+        self.until(lambda: self.memory.turns[-1].get("narration"))
+        self.assertEqual(self.memory.turns[-1]["narration"]["text"], "讲稿2")
+        unchanged = self.say("继续")
+        self.assertEqual(unchanged["delivery"], "none")
+        self.assertEqual(self.memory.turns[-1]["id"], unchanged["id"])
+        self.say("下一段")
+        self.until(lambda: self.memory.turns[-1].get("narration"))
+        self.assertEqual(self.memory.turns[-1]["narration"]["text"], "讲稿3")
+        self.assertEqual(self.memory.turns[1]["narration"]["text"], "讲稿2")
+
+    def test_model_result_is_distinct_from_local_fallback_and_delivery(self):
+        self.start(2)
+        send = Mock(return_value=True)
+        def question(chat):
+            return self.memory.handle("你是谁", self.tour.live.id, chat=chat, send=send, source="a3")
+        answer = question(lambda _, context: "我是导览员。")
+        self.assertEqual(answer["origin"], "DeepSeek")
+        self.assertEqual(answer["delivery"], "sent")
+        send.assert_called_once_with("我是导览员。")
+        failed = question(Mock(side_effect=DeepSeekError("timeout")))
+        self.assertIn("调用失败", failed["deepseek"])
+        self.assertEqual(failed["origin"], "本地固定提示")
+        blocked = question(lambda _, context: ChatFallback("稍后再试", "未调用"))
+        self.assertEqual(blocked["deepseek"], "未调用")
+        self.assertEqual(blocked["reply"], "稍后再试")
+        send.return_value = False
+        self.assertEqual(question(None)["delivery"], "cancelled")
 
     def test_travel_interruption_and_cancel(self):
         self.robot.walk = 5000
@@ -233,7 +432,9 @@ class DialogueTests(unittest.TestCase):
 
     def test_cross_screen_display_does_not_interrupt(self):
         self.start()
-        self.say("把二号屏切到产品参数")
+        other = self.say("把二号屏切到产品参数")
+        self.assertEqual(other["delivery"], "none")
+        self.assertEqual(other["target"], "产品屏 · 产品参数")
         self.assertEqual(self.sent[-1], ("b", 5))
         self.assertEqual(self.memory.current.screen, "a")
         self.assertEqual(self.memory.screens["b"]["ref"].page, "p2")
@@ -266,7 +467,7 @@ class DialogueTests(unittest.TestCase):
     def test_old_chat_never_interrupts_web_takeover(self):
         self.start(3)
         started, release, send = Event(), Event(), Mock()
-        def chat(text):
+        def chat(text, *, context):
             started.set()
             release.wait(2)
             return "下一段"
@@ -284,7 +485,7 @@ class DialogueTests(unittest.TestCase):
     def test_new_utterance_supersedes_pending_question(self):
         self.start(0)
         started, release, send = Event(), Event(), Mock()
-        def chat(text):
+        def chat(text, *, context):
             started.set()
             release.wait(2)
             return "继续"

@@ -203,11 +203,13 @@ def read_pose(device: PoseRequest):
 def read_task():
     with dispatch:
         run = current
+        simulation_chat = getattr(app.state, "simulation_chat", None)
         # The worker polls PNC during a guided trip, independent of browser tabs.
         task = navigation.task if tour.active or (run and run.status["active"]) else navigation.read()
         session = voice
         return {"task": task, "guide": run.status if run else None, "guide_version": 4, "tour": tour.status(),
                 "offline": getattr(app.state, "offline", False),
+                "simulation_chat": simulation_chat.status() if simulation_chat else None,
                 "voice": session.status() if session else None}
 
 
@@ -492,7 +494,19 @@ def simulate_utterance(command: SimulatedUtterance):
         raise HTTPException(403, "仅离线工作台支持模拟语音。")
     if not command.text.strip():
         raise NavigationError("请输入一句模拟语音。")
-    return handle_tour_speech(command.text.strip(), command.session_id)
+    model = getattr(app.state, "simulation_chat", None)
+    chat = model.answer if model and model.enabled else None
+    return handle_tour_speech(command.text.strip(), command.session_id, chat=chat)
+
+
+@app.post("/api/tour/simulate/chat")
+def switch_simulation_chat(command: ChatControl):
+    model = getattr(app.state, "simulation_chat", None)
+    if not getattr(app.state, "offline", False) or not model:
+        raise HTTPException(403, "仅模拟工作台支持独立问答。")
+    with dispatch:
+        model.switch(command.enabled)
+        return model.status()
 
 
 @app.post("/api/navigation/review")

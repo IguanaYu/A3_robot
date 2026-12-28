@@ -2,9 +2,9 @@
 from collections import deque
 from threading import Event
 
-from deepseek_client import DeepSeekError
+from deepseek_client import ChatFallback, DeepSeekError
 from navigation import NavigationError
-from tour_intent import Intent, classify, key, passages
+from tour_intent import Intent, classify, key, page_passage, passages
 
 
 class TourDialogue:
@@ -16,6 +16,7 @@ class TourDialogue:
     def invalidate(self):
         """Invalidate pending replies on operator takeover, not on automatic checkpoints."""
         self.turn += 1
+        self.pending_narration = None
 
     def reset(self):
         self.screens = {}
@@ -64,6 +65,12 @@ class TourDialogue:
             self.entries.append((item, part, bool(live.single)))
             self.topic, self.topic_group = item.ref, item
             self.browsing = False
+            # Bind only the first confirmed line to the command that started it.
+            if self.pending_narration is not None:
+                self.pending_narration["narration"] = {
+                    "station": cursor.index, "part": part, "text": live.station.plan.parts[part].text,
+                    "single": bool(live.single)}
+                self.pending_narration = None
 
     def label(self, ref):
         if not ref:
@@ -74,13 +81,60 @@ class TourDialogue:
         except NavigationError:
             return "页面配置已变化"
 
+    def _chat_context(self, live, source):
+        """Copy public display data before pausing. Never serialize a binding or a whole stop."""
+        cursor = live.cursor
+        context = {
+            "站点": live.station.point.name,
+            "模式": "插播" if live.single else "主线",
+            "提问时状态": {"playing": "播放中", "paused": "已暂停", "waiting": "等待继续"}.get(live.phase, "未播放"),
+            "讲解进度": f"第{cursor.part+1}段" if cursor.part is not None else "前往站点途中",
+        }
+        if not cursor.extra:
+            context["站次"] = cursor.index + 1
+        if not self.current:
+            context["当前画面"] = "暂无画面记录"
+            return context
+        try:
+            screen, page = self.tour.screens.catalog.resolve(self.current)
+        except NavigationError:
+            context["当前画面"] = "画面配置已变动，暂不确定"
+            return context
+        context["当前画面"] = {
+            "屏幕": screen.name, "页面": page.name, "页码": page.number,
+            "状态": "离线模拟" if source == "offline" else self.screens[screen.id]["state"],
+        }
+        if screen.point:
+            context["当前画面"]["屏幕位置"] = screen.point
+        try:
+            group = page_passage(live, self.current)
+        except NavigationError:
+            return context  # Multiple visits with different scripts and no matching cursor.
+        if group:
+            parts = live.program.stops[group.station].plan.parts
+            # Keep the cursor paragraph in the excerpt even on a very long page.
+            indices = list(range(group.first, group.end))
+            if cursor.index == group.station and cursor.part in indices:
+                indices.sort(key=lambda n: abs(n - cursor.part))
+            excerpt, remaining = {}, 600
+            for n in indices:
+                line = parts[n].text.strip()
+                if line and n not in live.skipped_parts.get(group.station, ()):
+                    excerpt[n] = line[:remaining]
+                    remaining -= len(excerpt[n])
+                    if not remaining or len(excerpt) == 8:
+                        break
+            if excerpt:
+                context["本页讲稿摘录"] = [excerpt[n] for n in sorted(excerpt)]
+        return context
+
     def status(self):
         return {
             "screen": self.label(self.current), "topic": self.label(self.topic),
             "screens": [{"label": self.label(row["ref"]), **row} for row in self.screens.values()],
             "history": [{"station": p.station, "first": p.first, "end": p.end, "part": n,
                          "single": single, "label": self.label(p.ref)} for p, n, single in list(self.entries)[-12:]],
-            "turns": list(self.turns),
+            "turns": [dict(t) for t in self.turns],
         }
 
     def _play(self, action, index=None, part=None):
@@ -99,7 +153,7 @@ class TourDialogue:
         self.paused_trip = None
         self.browsing = False
 
-    def _apply(self, intent, heard):
+    def _apply(self, intent, heard, detail):
         tour, action = self.tour, intent.action
         live = tour.live
         cursor = live.cursor
@@ -107,6 +161,9 @@ class TourDialogue:
             return {"pause": "已暂停，可以继续提问。", "cancel": "节目已暂停，不会自动重发导航。", "stop": "本场节目已结束。"}[action]
         if action == "clarify":
             return intent.message
+        if action == "question":
+            detail.update(origin="本地固定提示", deepseek="未调用 · 问答未开启")
+            return "讲解已暂停。可以说“继续”、问“这页讲了什么”，或指定要回看的页面。"
         if action in {"resume", "main"}:
             if live.phase not in {"paused", "waiting"}:
                 raise NavigationError("当前没有暂停的讲解。")
@@ -127,13 +184,27 @@ class TourDialogue:
                     raise NavigationError("已到本次讲解的边界，请说“继续”或指定页面。")
             self._play("play_from", index=n)
             return f"播放第 {n+1} 段"
+        if action in {"page_number", "screen_info", "page_count"}:
+            screen, page = tour.screens.catalog.resolve(intent.ref)
+            detail["origin"] = f"切页记录 · {screen.name} · {page.name}"
+            detail["page_number"] = page.number
+            if action == "screen_info":
+                name = f"{screen.point}「{screen.name}」" if screen.point and screen.point != screen.name else screen.name
+                return f"当前是{name}，第{page.number}页「{page.name}」。"
+            if action == "page_count":
+                detail["origin"] = f"屏幕目录 · {screen.name}"
+                return f"{screen.name}共有{len(screen.pages)}页。"
+            return f"当前是第{page.number}页。"
         if action == "show":
             label = tour.screens.catalog.send(intent.ref)
+            detail["screen_result"] = label
+            detail["page_number"] = tour.screens.catalog.resolve(intent.ref)[1].number
             self.note_display(intent.ref, "已发送，画面未核实", browsing=True,
                               other=tour.active and self.current and self.current.screen != intent.ref.screen)
-            return f"已发送切页请求，{label}。{intent.message}"
+            return "正在切换页面。"
         item = intent.passage
-        if action == "ask":
+        if action in {"ask", "page_question"}:
+            detail["origin"] = "本地提示"
             self.topic, self.topic_group = intent.ref, item
             label = self.label(intent.ref)
             if not item:
@@ -142,8 +213,25 @@ class TourDialogue:
                 return f"正在讨论{label}，还没有接入展项知识库，暂时查不到这项资料。"
             parts = live.program.stops[item.station].plan.parts
             said = self.heard_parts(item)
-            excerpt = parts[said[-1]].text if said else next(
-                (p.text for p in parts[item.first:item.end] if p.text), "")
+            n = said[-1] if said else next((n for n in range(item.first, item.end) if parts[n].text), None)
+            reason = "最近开讲" if said else "本页首段文字"
+            if action == "page_question":
+                # When offline, prefer a line containing words from the question.
+                words = key(heard)
+                pairs = {words[i:i+2] for i in range(len(words)-1)}
+                best = 0
+                for index in range(item.first, item.end):
+                    if index in live.skipped_parts.get(item.station, ()):
+                        continue
+                    line = key(parts[index].text)
+                    score = sum(pair in line for pair in pairs)
+                    if score > best:
+                        best, n, reason = score, index, "匹配提问关键词"
+            excerpt = parts[n].text if n is not None else ""
+            if excerpt:
+                detail["origin"] = f"第 {item.station+1} 站 · 第 {n+1} 段（{reason}）"
+                if len(excerpt) > 100:
+                    detail["origin"] += " · 摘取前 100 字"
             return f"{label}。{excerpt[:100]}" if excerpt else f"{label}，这页没有文字讲稿。"
         if action == "page":
             self._play("play_page", item.station, item.first)
@@ -176,16 +264,29 @@ class TourDialogue:
                 raise NavigationError("正在切换节目，请稍后再试。")
             self.invalidate()
             turn = self.turn
+            detail = dict(id=turn, heard=text[:240], source=source, station=live.cursor.index,
+                          point=live.station.point.name, part=live.cursor.part, single=bool(live.single),
+                          main_station=live.main.index, main_part=live.main.part,
+                          screen=self.label(self.current), previous_topic=self.label(self.topic),
+                          deepseek="未调用", origin="本地规则", delivery="none")
             try:
-                intent = classify(text, live, tour.screens.catalog, self)
+                intent = classify(text, live, tour.screens.catalog, self, detail)
             except NavigationError as exc:
                 intent = Intent("clarify", message=str(exc))
             action = intent.action
+            detail.update(action=action, target=self.label(intent.ref), topic=self.label(self.topic))
+            use_chat = chat is not None and action in {"question", "page_question"}
+            context = self._chat_context(live, source) if use_chat else None
+            if intent.passage:
+                p = intent.passage
+                detail["passage"] = dict(station=p.station, first=p.first, end=p.end)
             other = (action == "show" and tour.active and self.current and
                      intent.ref.screen != self.current.screen and not tour.pending)
             if action in {"resume", "main"} and tour.active and not tour.pending and not (
                     action == "main" and live.single):
-                return {"action": action, "reply": "节目正在播放。"}
+                detail.update(reply="节目正在播放。", effect="保持播放")
+                self.turns.append(detail)
+                return detail
             if action == "stop":
                 tour.control("stop", spoken=True)
             elif tour.active and not other and not tour.pending:
@@ -196,6 +297,28 @@ class TourDialogue:
 
         def stale():
             return self.turn != turn or abort.is_set() or tour.live.id != session_id
+
+        def record(reply):
+            # Called under the dispatch lock before a newly started player can report speech.
+            detail.update(reply=reply, topic=self.label(self.topic))
+            self.turns.append(detail)
+            if tour.active or other:
+                detail["effect"] = reply
+                if not other:
+                    detail.update(delivery="playback", origin="节目讲稿")
+                    self.pending_narration = detail
+            else:
+                detail["effect"] = {"paused": "主线已暂停" if not tour.live.single else "插播已暂停",
+                                    "waiting": "等待继续", "ended": "节目已结束"}.get(tour.live.phase, reply)
+                if send:
+                    detail["delivery"] = "failed"
+                    if send(reply) is not False:
+                        detail["delivery"] = "sent"
+                    else:
+                        detail["delivery"] = "cancelled"
+                else:
+                    detail["delivery"] = "simulated"
+            return dict(detail)
 
         if interrupt and not other:
             interrupt()
@@ -208,30 +331,31 @@ class TourDialogue:
                 raise NavigationError("停止结果未确认，请工作人员核对。")
             if not tour.active and available:
                 available()
-            if action == "question":
-                reply = None
-            else:
+            if not use_chat:
                 try:
-                    reply = self._apply(intent, text)
+                    reply = self._apply(intent, text, detail)
                 except NavigationError as exc:
+                    detail["origin"] = "本地提示"
                     reply = str(exc)
+                return record(reply)
+            if action == "page_question":
+                self.topic, self.topic_group = intent.ref, intent.passage
             version = tour.live.version
 
-        if reply is None:
-            if chat:
-                try:
-                    reply = chat(text)
-                except DeepSeekError:
-                    reply = "暂时没能回答，请稍后再问。"
+        detail["origin"] = "本地固定提示"
+        try:
+            reply = chat(text, context=context)
+            if isinstance(reply, ChatFallback):
+                detail["deepseek"], reply = reply.status, reply.text
             else:
-                reply = "讲解已暂停。可以说“继续”、问“这页讲了什么”，或指定要回看的页面。"
+                detail.update(deepseek="已调用 · 已返回回答", origin="DeepSeek", model_context=context)
+        except DeepSeekError:
+            detail["deepseek"] = "调用失败 · 已使用本地提示"
+            reply = None
         with tour.lock:
-            if stale() or (action == "question" and tour.live.version != version):
+            if stale() or tour.live.version != version:
                 return None
-            result = dict(heard=text[:160], action=action, reply=reply, source=source,
-                          target=self.label(intent.ref), topic=self.label(self.topic))
-            self.turns.append(result)
-            # New narration itself is the acknowledgement. Do not speak over it.
-            if send and not tour.active and not other:
-                send(reply)
-            return result
+            if reply is None and action == "page_question":
+                detail["deepseek"] = "调用失败 · 已改用本页讲稿"
+                reply = self._apply(intent, text, detail)
+            return record(reply or "暂时没能回答，请稍后再问。")

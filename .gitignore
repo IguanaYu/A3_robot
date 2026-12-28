@@ -1,5 +1,6 @@
 voice.local.json
 .offline/
+maps.local/
 screens.local.json
 hall-results.jsonl
 __pycache__/

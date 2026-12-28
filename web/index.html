@@ -8,15 +8,15 @@
   <link rel="stylesheet" href="/web/style.css?v=5">
   <link rel="stylesheet" href="/web/guide.css?v=5">
   <link rel="stylesheet" href="/web/tour.css?v=6">
-  <script src="/web/map.js?v=7" defer></script>
+  <script src="/web/map.js?v=10" defer></script>
   <script src="/web/guide.js?v=7" defer></script>
   <script src="/web/tour.js?v=9" defer></script>
   <link rel="stylesheet" href="/web/screens.css?v=2">
   <link rel="stylesheet" href="/web/studio.css?v=4">
   <script src="/web/screens.js?v=5" defer></script>
   <script src="/web/studio.js?v=5" defer></script>
-  <link rel="stylesheet" href="/web/dialogue.css?v=1">
-  <script src="/web/dialogue.js?v=1" defer></script>
+  <link rel="stylesheet" href="/web/dialogue.css?v=4">
+  <script src="/web/dialogue.js?v=4" defer></script>
 </head>
 <body>
   <div class="page">
@@ -99,59 +99,84 @@
       </section>
       <div id="tour-feedback" role="status" hidden></div>
       <section id="dialogue" class="panel" aria-labelledby="dialogue-title" hidden>
-        <div class="dialogue-bar">
-          <h2 id="dialogue-title">节目语音</h2>
-          <form id="simulate-speech" hidden>
-            <input id="utterance" aria-label="模拟访客说话" placeholder="输入访客说的话，例如「看看上一页」" maxlength="240" autocomplete="off" required>
-            <button class="button primary">发送</button>
-          </form>
-          <div id="speech-binding" hidden>
-            <select id="speech-agent" aria-label="现场智能体"></select>
-            <button class="button" type="button" id="speech-toggle" aria-pressed="false">开启语音控制</button>
+        <div class="speech-input">
+          <div class="dialogue-bar">
+            <h2 id="dialogue-title">节目语音</h2>
+            <form id="simulate-speech" hidden>
+              <input id="utterance" aria-label="模拟访客说话" placeholder="输入访客说的话，例如「看看上一页」" maxlength="240" autocomplete="off" required>
+              <button class="button primary">发送</button>
+            </form>
+            <div id="speech-binding" hidden>
+              <select id="speech-agent" aria-label="现场智能体"></select>
+              <button class="button" type="button" id="speech-toggle" aria-pressed="false">开启语音控制</button>
+            </div>
           </div>
-          <details id="speech-records">
-            <summary>讲解与对话记录</summary>
-            <div id="speech-log"></div>
-          </details>
+          <div id="speech-presets" hidden></div>
+          <div id="speech-notice" role="status" hidden></div>
         </div>
-        <div id="speech-presets" hidden></div>
-        <div id="speech-context"></div>
-        <div id="speech-reply" role="status"></div>
+        <div class="speech-summary">
+          <div id="speech-reply" role="status"></div>
+          <button id="speech-view" type="button" class="link" aria-haspopup="dialog" aria-controls="turn-window">查看详情</button>
+        </div>
       </section>
       <section id="tour-library" hidden></section>
       <div class="workspace" id="workspace">
-        <section class="map-panel panel" aria-label="地图预览">
-          <header class="panel-header">
-            <h2 id="map-name">正在加载地图…</h2>
-            <div class="panel-actions">
-              <div id="tour-map-actions" class="tour-row"></div>
-              <span id="source" class="source" hidden></span>
-              <button id="read-pose" type="button" class="button" hidden>立即刷新位置</button>
-            </div>
-          </header>
-          <div id="viewport" class="viewport" tabindex="0" aria-label="地图画布，可拖动，使用加号和减号键缩放" aria-keyshortcuts="+ - 0">
-            <p id="placeholder" class="placeholder" hidden></p>
-            <div id="map-layer" class="map-layer" hidden>
-              <img id="map-image" alt="机器人二维底图" draggable="false">
-              <svg id="tour-route" aria-hidden="true"></svg>
-              <div id="markers" class="markers"></div>
-              <div id="robot-pose" class="robot-pose" role="img" aria-label="机器人位置与朝向" hidden></div>
-            </div>
-            <div id="map-controls" class="map-controls" hidden>
-              <button id="zoom-out" type="button" aria-label="缩小" title="缩小">−</button>
-              <output id="scale">100%</output>
-              <button id="zoom-in" type="button" aria-label="放大" title="放大">+</button>
-              <button id="fit" class="fit" type="button" aria-label="适应视图" title="适应视图">复位</button>
-            </div>
+        <section class="map-panel panel" aria-label="地图与对话">
+          <div id="desk-tabs" role="tablist" aria-label="左栏视图" hidden>
+            <button id="map-tab" type="button" role="tab" aria-controls="map-pane" aria-selected="true">地图与站点</button>
+            <button id="dialogue-tab" type="button" role="tab" aria-controls="dialogue-pane" aria-selected="false" tabindex="-1">对话详情<span id="turn-count"></span></button>
           </div>
-          <div id="tour-legend" hidden></div>
-          <div id="route-stops" hidden></div>
-          <header class="panel-header roster-header">
-            <h2 id="points-heading">地图点位</h2>
-            <span id="point-count" class="count">0</span>
-          </header>
-          <p id="points-status" class="points-status" role="status" hidden></p>
-          <ul id="point-list" class="point-list"></ul>
+          <div id="map-pane" role="tabpanel" aria-labelledby="map-tab">
+            <header class="panel-header">
+              <h2 id="map-name">正在加载地图…</h2>
+              <div class="panel-actions">
+                <div id="tour-map-actions" class="tour-row"></div>
+                <span id="source" class="source" hidden></span>
+                <button id="read-pose" type="button" class="button" hidden>立即刷新位置</button>
+              </div>
+            </header>
+            <div id="viewport" class="viewport" tabindex="0" aria-label="地图画布，可拖动，使用加号和减号键缩放" aria-keyshortcuts="+ - 0">
+              <p id="placeholder" class="placeholder" hidden></p>
+              <div id="map-layer" class="map-layer" hidden>
+                <img id="map-image" alt="机器人二维底图" draggable="false">
+                <svg id="tour-route" aria-hidden="true"></svg>
+                <div id="markers" class="markers"></div>
+                <div id="robot-pose" class="robot-pose" role="img" aria-label="机器人位置与朝向" hidden></div>
+              </div>
+              <div id="map-controls" class="map-controls" hidden>
+                <button id="zoom-out" type="button" aria-label="缩小" title="缩小">−</button>
+                <output id="scale">100%</output>
+                <button id="zoom-in" type="button" aria-label="放大" title="放大">+</button>
+                <button id="fit" class="fit" type="button" aria-label="适应视图" title="适应视图">复位</button>
+              </div>
+            </div>
+            <div id="tour-legend" hidden></div>
+            <div id="route-stops" hidden></div>
+            <header class="panel-header roster-header">
+              <h2 id="points-heading">地图点位</h2>
+              <span id="point-count" class="count">0</span>
+            </header>
+            <p id="points-status" class="points-status" role="status" hidden></p>
+            <ul id="point-list" class="point-list"></ul>
+          </div>
+          <div id="dialogue-pane" role="tabpanel" aria-labelledby="dialogue-tab" hidden>
+            <div class="turn-nav">
+              <strong id="turn-title"></strong>
+              <button type="button" id="turn-latest" class="link" hidden>回到最新</button>
+              <button type="button" id="turn-prev" aria-label="上一轮对话" title="上一轮对话">‹</button>
+              <button type="button" id="turn-next" aria-label="下一轮对话" title="下一轮对话">›</button>
+            </div>
+            <div id="turn-detail" class="turn-detail" aria-live="polite"></div>
+            <details id="turn-history">
+              <summary>最近对话</summary>
+              <div id="turn-list"></div>
+            </details>
+            <details id="playback-history">
+              <summary>各屏状态与讲解记录</summary>
+              <div id="speech-context"></div>
+              <div id="speech-log"></div>
+            </details>
+          </div>
         </section>
 
         <section id="script-panel" class="panel" aria-label="按页面分组的讲稿" hidden></section>
@@ -213,5 +238,16 @@
       <section id="tour-transport" class="panel" hidden></section>
     </main>
   </div>
+  <dialog id="turn-window" aria-labelledby="window-title">
+    <div class="window-head">
+      <h2 id="window-title">本轮对话详情</h2>
+      <button type="button" id="window-close" autofocus aria-label="关闭对话详情">×</button>
+    </div>
+    <div id="window-content" class="turn-detail"></div>
+    <div class="window-actions">
+      <button type="button" id="window-side" class="button">在左栏查看</button>
+      <button type="button" id="window-done" class="button primary">关闭</button>
+    </div>
+  </dialog>
 </body>
 </html>

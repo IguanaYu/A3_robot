@@ -22,6 +22,7 @@ let navPollError = "";
 let pollTimer;
 let navRevision = 0;
 let voiceSession = null;
+let simulationChat = null;
 let switchingVoice = false;
 let voiceError = "";
 let checkingChat = false;
@@ -467,7 +468,14 @@ function renderVoice() {
   const waiting = connected && !guiding && sdk.auto_guide;
   const blocked = switchingVoice || busy || window.offlineLab;
   setSwitch("sdk-toggle", connected, blocked);
-  setSwitch("chat-toggle", chat?.enabled, blocked || !chat?.available);
+  if (window.offlineLab) {
+    const sim=simulationChat;
+    const label=!sim?"旧版服务":!sim.available?"未配置":sim.enabled?"已开启":"已关闭";
+    setSwitch("chat-toggle",sim?.enabled,switchingVoice || !sim?.available);
+    setStatus("chat-state",sim?.enabled?"online":"",label);
+  } else {
+    setSwitch("chat-toggle",chat?.enabled,blocked || !chat?.available);
+  }
   setSwitch("voice-toggle", guiding || (waiting && !ready), blocked || !connected || (!guiding && !waiting && !ready));
 
   if (!connected) setStatus("voice-state", "", switchingVoice ? "连接中" : "未连接");
@@ -475,6 +483,14 @@ function renderVoice() {
   else if (sdk.message === "正在连接灵心") setStatus("voice-state", "", "连接中");
   else setStatus("voice-state", "error", "连接异常");
 
+  const chatNotice="使用 DeepSeek 时会发送本轮提问、当前站点、讲解进度、画面信息和本页讲稿摘录，可能产生 API 费用。";
+  if (window.offlineLab) {
+    $("voice-detail").textContent=!simulationChat ? "当前服务不支持模拟问答，请用新版工作台。" :
+      !simulationChat.available ? "配置 DeepSeek API Key 后重新启动模拟工作台。" : chatNotice+"机器人和屏幕仍为模拟。";
+    $("voice-error").textContent=voiceError;
+    setStatus("guide-mode","","模拟");
+    return;
+  }
   if (!connected) setStatus("chat-state", "", "未连接");
   else if (!chat?.available) setStatus("chat-state", "", "未配置");
   else if (!chat.enabled) setStatus("chat-state", "", "已关闭");
@@ -493,6 +509,7 @@ function renderVoice() {
   const sameMap = ready && sdk?.address === snapshot.address && sdk.map_id === snapshot.id;
   $("voice-detail").textContent = guiding ? (sameMap ? "带路地图 · " : "仍绑定原地图 · ") +
     sdk.map_name + " / " + new URL(sdk.address).host : "";
+  if (sdk?.program && chat?.available) $("voice-detail").textContent+=" "+chatNotice;
   $("voice-error").textContent = [voiceError, connected && !sdk.authenticated && sdk.message !== "正在连接灵心" && sdk.message,
     chat?.probe_error || (chat?.error && "上次问答 · " + chat.error)].filter(Boolean).join(" · ");
 }
@@ -523,7 +540,23 @@ async function switchVoice(action, data = {}) {
 }
 
 $("sdk-toggle").addEventListener("click", () => switchVoice(voiceSession?.enabled ? "stop" : "connect"));
-$("chat-toggle").addEventListener("click", () => switchVoice("chat", {enabled: !voiceSession.deepseek.enabled}));
+async function toggleChat() {
+  if (!window.offlineLab) return switchVoice("chat", {enabled: !voiceSession.deepseek.enabled});
+  if (switchingVoice || !simulationChat?.available) return;
+  switchingVoice=true;
+  voiceError="";
+  renderVoice();
+  try {
+    simulationChat=await request("/api/tour/simulate/chat", {enabled:!simulationChat.enabled});
+  } catch (error) {
+    voiceError=error.message;
+  } finally {
+    switchingVoice=false;
+    renderNavigation();
+    schedulePoll(0);
+  }
+}
+$("chat-toggle").addEventListener("click",toggleChat);
 $("voice-toggle").addEventListener("click", () => {
   if ($("voice-toggle").getAttribute("aria-checked") === "true") switchVoice("unguided");
   else if (isCurrentMap() && !snapshot.warning) switchVoice("start", {address: mapAddress, map_id: snapshot.id});
@@ -589,6 +622,7 @@ async function pollNavigation() {
     touring.live = result.tour;
     touring.supported = result.guide_version >= 4;
     window.offlineLab = result.offline === true;
+    if (!switchingVoice) simulationChat=result.simulation_chat;
     $("lab-badge").hidden = !window.offlineLab;
     if (!switchingVoice && voiceSession === previousVoice) voiceSession = result.voice;
     navPollError = "";
@@ -645,11 +679,16 @@ $("nav-review").addEventListener("click", () => {
 document.addEventListener("DOMContentLoaded", async () => {
   if (await pollNavigation() === "redirect") return;
   if (window.offlineLab) {
+    document.title="A3U 离线工作台"+(location.port?" · "+location.port:"");
     address.value = "offline.invalid";
     address.readOnly = true;
     await readCurrentMap();
     if (!isCurrentMap()) return;
-    if (touring.live?.active) return openTourPage("play");
+    if (touring.live && (touring.live.active || location.hash === "#dialogue")) {
+      openTourPage("play");
+      if (location.hash === "#dialogue") $("dialogue-tab").click();
+      return;
+    }
     const example = programList()[0];
     if (!example) return openTourPage("library");
     openTourPage("compose", example);

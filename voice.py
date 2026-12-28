@@ -10,7 +10,7 @@ from collections import OrderedDict
 from threading import BoundedSemaphore, Event, Lock, Thread
 
 from aimdk_map import MapError, map_points
-from deepseek_client import DeepSeekError
+from deepseek_client import ChatFallback, DeepSeekError
 from navigation import NavigationError, POINT_TYPES
 
 
@@ -248,19 +248,20 @@ class VoiceSession:
         def answer(reply):
             with self.lock:
                 if abort.is_set() or self.closed or self.program is not binding:
-                    return
+                    return False
                 self.reply = reply
             send(reply)
+            return True
 
-        def chat(question):
+        def chat(question, *, context=None):
             with self.lock:
                 if abort.is_set() or not self.chat_enabled or not self.chat_slots.acquire(blocking=False):
-                    return "问答暂不可用，您可以说“继续讲解”。"
+                    return ChatFallback("问答暂不可用，您可以说“继续讲解”。", "未调用 · 问答暂不可用")
             try:
-                reply = self.chat_client.chat(question)
+                reply = self.chat_client.chat(question, context=context)
                 with self.lock:
                     if not self.chat_enabled:
-                        return "问答已关闭。"
+                        return ChatFallback("问答已关闭。", "已调用 · 问答已关闭，未采用回答")
                 return reply
             finally:
                 self.chat_slots.release()

@@ -1,6 +1,8 @@
-"""Local-only walkthrough. Run as a separate process, never on the robot service."""
+"""Simulated hardware with optional text-only Q&A. Never run on the robot service."""
+import json
 import time
 from contextlib import ExitStack
+from threading import BoundedSemaphore
 from unittest.mock import patch
 
 import uvicorn
@@ -8,10 +10,50 @@ from fastapi.responses import JSONResponse
 
 import app
 from aimdk_map import AimDKMap, map_points
+from deepseek_client import ChatFallback, DeepSeekClient
 from navigation import ACCEPTED, NavigationError
 from screens import Catalog
-from tour import Program
+from tour import Program, write_json
 from virtual_robot import DEVICE, Robot, sandbox
+
+
+class SimulationChat:
+    """An explicit per-workbench opt-in, independent of the AgentSDK connection."""
+    def __init__(self, root, config):
+        self.path = root / "simulation-chat.json"
+        try:
+            settings = json.loads(config.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            settings = {}
+        options = settings.get("deepseek") if isinstance(settings, dict) else None
+        options = options if isinstance(options, dict) else {}
+        self.client = DeepSeekClient.from_config(options)
+        self.slots = BoundedSemaphore(2)
+        try:
+            self.enabled = bool(self.client) and json.loads(self.path.read_text(encoding="utf-8")) is True
+        except (OSError, ValueError):
+            self.enabled = False
+
+    def status(self):
+        return dict(available=self.client is not None, enabled=self.enabled,
+                    model=self.client.model if self.client else "")
+
+    def switch(self, enabled):
+        if enabled and not self.client:
+            raise NavigationError("请配置 DeepSeek API Key 后重新启动模拟工作台。")
+        write_json(self.path, enabled)
+        self.enabled = enabled
+
+    def answer(self, text, *, context=None):
+        if not self.enabled or not self.slots.acquire(blocking=False):
+            return ChatFallback("问答暂不可用，请稍后再试。", "未调用 · 问答暂不可用")
+        try:
+            reply = self.client.chat(text, context=context)
+            if not self.enabled:
+                return ChatFallback("问答已关闭。", "已调用 · 问答已关闭，未采用回答")
+            return reply
+        finally:
+            self.slots.release()
 
 
 class DemoRobot(Robot):
@@ -80,8 +122,8 @@ def seed(robot):
     app.programs.change(DEVICE["address"], DEVICE["map_id"], "", "", program)
 
 
-def main():
-    root = app.ROOT / ".offline"
+def main(*, root=None, port=8013):
+    root = root or app.ROOT / ".offline"
     root.mkdir(exist_ok=True)
     robot = DemoRobot()
     with ExitStack() as stack:
@@ -90,6 +132,7 @@ def main():
         stack.enter_context(patch.object(AimDKMap, "publish_face", lambda *args: {"published": 1}))
         stack.enter_context(patch.object(Catalog, "send", simulate_switch))
         app.app.state.offline = True
+        app.app.state.simulation_chat = SimulationChat(root, app.ROOT / "voice.local.json")
 
         @app.app.middleware("http")
         async def block_voice(request, call_next):
@@ -98,7 +141,7 @@ def main():
             return await call_next(request)
 
         seed(robot)
-        uvicorn.run(app.app, host="127.0.0.1", port=8013, access_log=False)
+        uvicorn.run(app.app, host="127.0.0.1", port=port, access_log=False)
 
 
 if __name__ == "__main__":
