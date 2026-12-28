@@ -8,15 +8,15 @@
   <link rel="stylesheet" href="/web/style.css?v=6">
   <link rel="stylesheet" href="/web/guide.css?v=5">
   <link rel="stylesheet" href="/web/tour.css?v=6">
-  <script src="/web/map.js?v=12" defer></script>
+  <script src="/web/map.js?v=13" defer></script>
   <script src="/web/guide.js?v=8" defer></script>
   <script src="/web/tour.js?v=10" defer></script>
   <link rel="stylesheet" href="/web/screens.css?v=3">
   <link rel="stylesheet" href="/web/studio.css?v=4">
   <script src="/web/screens.js?v=6" defer></script>
   <script src="/web/studio.js?v=5" defer></script>
-  <link rel="stylesheet" href="/web/dialogue.css?v=4">
-  <script src="/web/dialogue.js?v=4" defer></script>
+  <link rel="stylesheet" href="/web/dialogue.css?v=5">
+  <script src="/web/dialogue.js?v=5" defer></script>
 </head>
 <body>
   <div class="page">
@@ -60,11 +60,17 @@
             <button type="button" id="chat-toggle" class="switch" role="switch" aria-checked="false" aria-label="DeepSeek 问答" disabled></button>
           </div>
           <div class="setting-row">
+            <strong>知识库问答</strong>
+            <span id="kb-state" class="connection" role="status">未开启</span>
+            <button type="button" id="kb-toggle" class="switch" role="switch" aria-checked="false" aria-label="知识库问答" aria-describedby="kb-notice" disabled></button>
+          </div>
+          <div class="setting-row">
             <strong>语音带路</strong>
             <span id="guide-mode" class="connection" role="status">等待读图</span>
             <button type="button" id="voice-toggle" class="switch" role="switch" aria-checked="false" aria-label="语音带路" disabled></button>
           </div>
           <p id="voice-detail" class="hint"></p>
+          <p id="kb-notice" class="hint"></p>
           <p id="voice-error" class="warn" role="alert"></p>
           <button class="button stop" id="tour-pause" data-tour="pause" hidden>暂停节目</button>
           <button class="button stop" id="guide-stop" hidden>停止讲解</button>

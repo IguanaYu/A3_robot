@@ -6,5 +6,11 @@
   "deepseek": {
     "api_key": "",
     "model": "deepseek-flash"
+  },
+  "knowledge": {
+    "agent_code": "",
+    "kb_names": [],
+    "top_k": 5,
+    "score_threshold": 0.2
   }
 }

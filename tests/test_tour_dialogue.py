@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 import app
 from deepseek_client import ChatFallback, DeepSeekClient, DeepSeekError
 from guide import GuideRun
+from lingxin_kb import KnowledgeError
 from offline_workbench import SimulationChat
 from screens import Catalog
 from tour import TourController
@@ -241,7 +242,8 @@ class DialogueTests(unittest.TestCase):
         self.assertTrue(self.client.post(endpoint, json={"enabled":True}).json()["enabled"])
         self.assertTrue(SimulationChat(self.root, config).enabled)
         report = self.client.get("/api/navigation/task").json()["simulation_chat"]
-        self.assertEqual(set(report), {"available","enabled","model"})
+        self.assertEqual(set(report), {"available","enabled","model","knowledge"})
+        self.assertFalse(report["knowledge"]["available"])
         self.say("好当前是第几页")
         self.say("这页讲了什么")
         self.say("看看上一页")
@@ -256,6 +258,146 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(result["model_context"]["当前画面"]["页码"], 6)
         app.app.state.offline=False
         self.assertEqual(self.client.post(endpoint, json={"enabled":True}).status_code, 403)
+
+    def test_retrieval_only_for_model_questions(self):
+        self.start(3)
+        sid = self.tour.live.id
+        chat = Mock(return_value="模型整理后的回答")
+        search = Mock(return_value=["《企业介绍》样例资料"])
+        for phrase in ("暂停", "当前是第几页", "这页讲了什么", "看看上一页", "不要切页"):
+            result = self.memory.handle(phrase, sid, chat=chat, knowledge=search)
+            self.assertNotIn("knowledge", result)
+        chat.assert_not_called()
+        self.memory.handle("公司有哪些知识产权", sid, knowledge=search)
+        search.assert_not_called()
+        for question, action in (("这页的标记有什么作用", "page_question"), ("公司有哪些知识产权", "question")):
+            result = self.memory.handle(question, sid, chat=chat, knowledge=search)
+            self.assertEqual(result["action"], action)
+            search.assert_called_with(question)
+            self.assertEqual(result["knowledge"], "已检索 · 命中 1 条")
+            self.assertEqual(result["model_context"]["知识库资料"], search.return_value)
+            chat.assert_called_with(question, context=result["model_context"])
+            self.assertEqual(result["reply"], chat.return_value)
+        result = self.memory.handle("公司有哪些知识产权", sid, chat=chat, knowledge=None)
+        self.assertNotIn("knowledge", result)
+        self.assertNotIn("知识库资料", result["model_context"])
+        self.assertNotIn("知识库状态", result["model_context"])
+        self.assertEqual(search.call_count, 2)
+
+    def test_retrieval_miss_and_failure_keep_the_script(self):
+        self.start(3)
+        chat = Mock(return_value="根据讲稿作答")
+        for search, label, state in (
+            (Mock(return_value=[]), "已检索 · 没有相关资料", "没有查到相关资料"),
+            (Mock(side_effect=KnowledgeError("响应超时")), "检索失败 · 响应超时", "知识库暂时连不上"),
+        ):
+            result = self.memory.handle("这页的标记有什么作用", self.tour.live.id, chat=chat, knowledge=search)
+            self.assertEqual(result["knowledge"], label)
+            self.assertEqual(result["model_context"]["知识库状态"], state)
+            self.assertNotIn("知识库资料", result["model_context"])
+            self.assertIn("讲稿3", result["model_context"]["本页讲稿摘录"])
+            self.assertEqual(result["reply"], chat.return_value)
+
+    def test_new_command_during_retrieval_skips_model_request(self):
+        self.start(3)
+        started, release, chat = Event(), Event(), Mock()
+
+        def search(text):
+            started.set()
+            release.wait(3)
+            return ["过期的检索结果"]
+
+        worker = Thread(target=self.memory.handle, args=("公司有哪些资质", self.tour.live.id),
+                        kwargs=dict(chat=chat, knowledge=search))
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2))
+            self.assertEqual(self.say("看看上一页")["action"], "show")
+        finally:
+            release.set()
+            worker.join(2)
+        self.assertFalse(worker.is_alive())
+        chat.assert_not_called()
+        self.assertEqual(len(self.memory.turns), 1)
+
+    def test_simulation_knowledge_end_to_end(self):
+        self.start(3)
+        config = self.root / "local.json"
+        config.write_text(json.dumps(dict(app_id="app", app_key="key", app_secret="sample-secret",
+                                          deepseek={"api_key": "offline-test"}, knowledge={"agent_code": "demo"})))
+        model = SimulationChat(self.root, config)
+        self.stack.enter_context(patch.object(app.app.state, "simulation_chat", model, create=True))
+        endpoint = "/api/tour/simulate/knowledge"
+        self.assertFalse(model.status()["knowledge"]["enabled"])
+        self.assertEqual(self.client.post(endpoint, json={"enabled": True}).status_code, 409)
+        self.client.post("/api/tour/simulate/chat", json={"enabled": True})
+        report = self.client.post(endpoint, json={"enabled": True}).json()
+        self.assertTrue(report["knowledge"]["enabled"])
+        self.assertEqual(report["knowledge"]["agent"], "demo")
+        self.assertNotIn("sample-secret", str(report))
+        self.assertTrue(SimulationChat(self.root, config).knowledge_enabled)
+        calls = []
+
+        def serve(request):
+            calls.append(json.loads(request.content))
+            if request.url.host == "open.agibot.com":
+                return httpx.Response(200, json={"code": 0, "data": [
+                    {"score": 0.958, "filename": "企业介绍", "content": "有软件著作权。"}]})
+            return httpx.Response(200, json={"choices": [{"message": {"content": "公司拥有软件著作权。"}}]})
+
+        model.client._transport = model.knowledge_client._transport = httpx.MockTransport(serve)
+        turn = self.say("公司有哪些知识产权")
+        self.assertEqual(turn["reply"], "公司拥有软件著作权。")
+        self.assertEqual(calls[0]["query"], "公司有哪些知识产权")
+        self.assertNotIn("讲稿3", str(calls[0]))
+        ctx = json.loads(calls[1]["messages"][1]["content"])
+        self.assertEqual(ctx["知识库资料"], ["《企业介绍》有软件著作权。"])
+        self.assertEqual(ctx, turn["model_context"])
+        self.assertNotIn("sample-secret", str(calls))
+        self.assertTrue(model.status()["knowledge"]["verified"])
+        self.client.post(endpoint, json={"enabled": False})
+        self.assertNotIn("knowledge", self.say("公司有哪些知识产权"))
+        self.assertEqual(len(calls), 3)
+        self.client.post(endpoint, json={"enabled": True})
+        self.client.post("/api/tour/simulate/chat", json={"enabled": False})
+        self.assertFalse(json.loads(model.knowledge_path.read_text()))
+        self.assertFalse(SimulationChat(self.root, config).knowledge_enabled)
+        app.app.state.offline = False
+        self.assertEqual(self.client.post(endpoint, json={"enabled": True}).status_code, 403)
+
+    def test_simulation_toggle_during_search_discards_previous_results(self):
+        self.start(3)
+        config = self.root / "local.json"
+        config.write_text(json.dumps(dict(app_id="app", app_key="key", app_secret="test",
+                                          deepseek={"api_key": "test"}, knowledge={"agent_code": "demo"})))
+        model = SimulationChat(self.root, config)
+        self.stack.enter_context(patch.object(app.app.state, "simulation_chat", model, create=True))
+        model.switch(True)
+        model.switch_knowledge(True)
+        started, release, results = Event(), Event(), []
+
+        def search(text):
+            started.set()
+            release.wait(3)
+            return ["《旧资料》不应发给模型"]
+
+        model.knowledge_client.search = search
+        model.client.chat = Mock(return_value="过期回答")
+        query = app.SimulatedUtterance(text="公司有哪些资质", session_id=self.tour.live.id)
+        worker = Thread(target=lambda: results.append(app.simulate_utterance(query)))
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2))
+            for enabled in (False, True):
+                response = self.client.post("/api/tour/simulate/knowledge", json={"enabled": enabled})
+                self.assertEqual(response.status_code, 200)
+        finally:
+            release.set()
+            worker.join(2)
+        self.assertEqual(results, [None])
+        model.client.chat.assert_not_called()
+        self.assertFalse(model.status()["knowledge"]["verified"])
+        self.assertFalse(self.memory.turns)
 
     def test_playback_feedback_is_not_a_spoken_answer(self):
         self.start(2)
@@ -509,6 +651,38 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.tour.live.phase, "error")
         self.assertEqual(self.sent, [("a", 4)])
+
+    def test_live_knowledge_route_with_simulated_sdk_and_model(self):
+        self.start(3)
+        app.app.state.offline = False
+        switch = "/api/voice/knowledge"
+        self.assertEqual(self.client.post(switch, json={"enabled": True}).status_code, 409)
+        config = dict(app_id="app", app_key="key", app_secret="secret", robot_address=DEVICE["address"],
+                      deepseek={"api_key": "test"}, knowledge={"agent_code": "demo"})
+        with patch.object(app, "load_settings", return_value=config), patch.object(VoiceSession, "connect"):
+            connected = self.client.post("/api/voice/connect").json()
+            self.assertFalse(connected["knowledge"]["enabled"])
+            session = app.voice
+            session.auth(0)
+            session.robot_state("a3", True)
+            binding = dict(**DEVICE, session_id=self.tour.live.id, enabled=True, agent_id="a3")
+            self.assertEqual(self.client.post("/api/voice/program", json=binding).status_code, 200)
+        self.assertEqual(self.client.post(switch, json={"enabled": "true"}).status_code, 422)
+        self.assertTrue(self.client.post(switch, json={"enabled": True}).json()["knowledge"]["enabled"])
+        replies = []
+        with patch.object(session.knowledge_client, "search", return_value=["《资料》示例资质"]) as search, \
+                patch.object(session.chat_client, "chat", return_value="企业有示例资质。") as chat:
+            session.receive("a3", "1", "这页有哪些资质", replies.append)
+            self.until(lambda: replies)
+            search.assert_called_once_with("这页有哪些资质")
+            self.assertEqual(chat.call_args.kwargs["context"]["知识库资料"], search.return_value)
+            self.assertEqual(replies, [chat.return_value])
+            self.assertTrue(self.client.get("/api/voice/status").json()["knowledge"]["verified"])
+            self.assertFalse(self.client.post(switch, json={"enabled": False}).json()["knowledge"]["enabled"])
+            session.receive("a3", "2", "公司有哪些知识产权", replies.append)
+            self.until(lambda: len(replies) == 2)
+            self.assertNotIn("知识库资料", chat.call_args.kwargs["context"])
+            self.assertEqual(search.call_count, 1)
 
     def test_live_route_requires_opt_in_and_correct_agent(self):
         self.start()

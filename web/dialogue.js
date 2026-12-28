@@ -65,7 +65,8 @@
       [frame["屏幕位置"],frame["屏幕"],"第 "+frame["页码"]+" 页",frame["页面"],frame["状态"]].filter(Boolean).join(" · ");
     return '<details class="model-context"><summary>发给 DeepSeek 的现场信息</summary><dl>'+
       row("提问时",[data["站点"],data["模式"],data["讲解进度"],data["提问时状态"]].join(" · "))+
-      row("画面",screen)+row("讲稿摘录",lines.join("\n")||"没有可用的本页讲稿")+'</dl></details>';
+      row("画面",screen)+row("讲稿摘录",lines.join("\n")||"没有可用的本页讲稿")+
+      row("知识库资料",data["知识库资料"]?.join("\n\n"))+row("知识库状态",data["知识库状态"])+'</dl></details>';
   }
   function detailHTML(t) {
     if (!t) return '<p class="talk-empty">还没有对话。开始播放后，这里会显示访客原话、回复和匹配详情。</p>';
@@ -78,7 +79,9 @@
       (excerpt.first+1===excerpt.end?"":"–"+excerpt.end)+" 段");
     const isFallback=t.action==="clarify" || t.action==="question" && t.origin!=="DeepSeek";
     const model=t.deepseek==="未调用"?"本轮本地处理 · 未调用 DeepSeek":"DeepSeek "+t.deepseek;
-    return exchange(t)+'<div class="talk-audio"><span>'+safe(audio)+'</span><span>'+safe(model)+'</span></div>'+
+    const kb=t.knowledge?'<span class="kb-result" data-failed="'+t.knowledge.startsWith("检索失败")+'">知识库 '+
+      safe(t.knowledge.replace(/^已检索 · /,""))+'</span>':"";
+    return exchange(t)+'<div class="talk-audio"><span>'+safe(audio)+'</span><span>'+safe(model)+'</span>'+kb+'</div>'+
       '<div class="talk-section">匹配详情 <span class="intent'+(isFallback?' fallback':'')+'">'+
       safe(labels[t.action]||t.action)+'</span></div><dl>'+
       row("当时位置",(t.single?"插播 · ":"")+place+" · "+t.point)+
@@ -198,7 +201,9 @@
     const current=[["主线",main],["目标画面",ctx.screen||"尚未切页"],["话题",ctx.topic||"暂无"]];
     tourText("speech-context",current.map(([k,v])=>"<span><b>"+k+"</b>"+safe(v)+"</span>").join(""));
     const last=ctx.turns.at(-1);
+    const knowledgeOn=lab?simulationChat?.knowledge?.enabled:enabled && voiceSession?.knowledge?.enabled;
     const hint=live.phase==="ready"?"先点击底部「开始播放」，再尝试插话。":
+      knowledgeOn?"可追问企业资料，例如「公司有哪些知识产权」。在「查看详情」中核对知识库来源。":
       lab?(simulationChat?.enabled?"可向 DeepSeek 追问本页内容。屏幕信息和播放指令由本机处理。":"可查询当前屏幕、页码，或说「重新讲一下这个屏幕」。"):
       enabled?"语音控制已开启，切换场次后需要重新开启。":"开启前请核对现场智能体。";
     $("speech-notice").textContent=note||voiceError||"";

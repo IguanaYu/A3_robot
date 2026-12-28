@@ -2,7 +2,7 @@
 import json
 import time
 from contextlib import ExitStack
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event
 from unittest.mock import patch
 
 import uvicorn
@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 import app
 from aimdk_map import AimDKMap, map_points
 from deepseek_client import ChatFallback, DeepSeekClient
+from lingxin_kb import KnowledgeError, LingxinKnowledge
 from navigation import ACCEPTED, NavigationError
 from screens import Catalog
 from tour import Program, write_json
@@ -21,6 +22,7 @@ class SimulationChat:
     """An explicit per-workbench opt-in, independent of the AgentSDK connection."""
     def __init__(self, root, config):
         self.path = root / "simulation-chat.json"
+        self.knowledge_path = root / "simulation-knowledge.json"
         try:
             settings = json.loads(config.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
@@ -28,21 +30,67 @@ class SimulationChat:
         options = settings.get("deepseek") if isinstance(settings, dict) else None
         options = options if isinstance(options, dict) else {}
         self.client = DeepSeekClient.from_config(options)
+        self.knowledge_client = LingxinKnowledge.from_config(settings)
         self.slots = BoundedSemaphore(2)
+        self.enabled = self.client is not None and self._saved(self.path)
+        self.knowledge_enabled = (self.enabled and self.knowledge_client is not None
+                                  and self._saved(self.knowledge_path))
+        self.knowledge_abort = Event()
+        self.knowledge_error = ""
+        self.knowledge_verified = False
+
+    @staticmethod
+    def _saved(path):
         try:
-            self.enabled = bool(self.client) and json.loads(self.path.read_text(encoding="utf-8")) is True
+            return json.loads(path.read_text(encoding="utf-8")) is True
         except (OSError, ValueError):
-            self.enabled = False
+            return False
 
     def status(self):
         return dict(available=self.client is not None, enabled=self.enabled,
-                    model=self.client.model if self.client else "")
+                    model=self.client.model if self.client else "",
+                    knowledge=dict(available=self.knowledge_client is not None, enabled=self.knowledge_enabled,
+                                   error=self.knowledge_error, verified=self.knowledge_verified,
+                                   agent=self.knowledge_client.agent_code if self.knowledge_client else ""))
 
     def switch(self, enabled):
         if enabled and not self.client:
             raise NavigationError("请配置 DeepSeek API Key 后重新启动模拟工作台。")
+        if not enabled:
+            self.switch_knowledge(False)
         write_json(self.path, enabled)
         self.enabled = enabled
+
+    def switch_knowledge(self, enabled):
+        if enabled and not self.knowledge_client:
+            raise NavigationError("请配置灵心应用凭证和 knowledge.agent_code 后重新启动模拟工作台。")
+        if enabled and not self.enabled:
+            raise NavigationError("请先开启 DeepSeek 问答。")
+        write_json(self.knowledge_path, enabled)
+        if not enabled:
+            self.knowledge_abort.set()
+            self.knowledge_abort = Event()
+        self.knowledge_enabled = enabled
+        self.knowledge_error = ""
+        self.knowledge_verified = False
+
+    def search(self, text):
+        with app.dispatch:
+            if not self.knowledge_enabled or not self.slots.acquire(blocking=False):
+                raise KnowledgeError("知识库暂不可用")
+            abort = self.knowledge_abort
+        error = ""
+        try:
+            return self.knowledge_client.search(text)
+        except KnowledgeError as exc:
+            error = str(exc)
+            raise
+        finally:
+            self.slots.release()
+            with app.dispatch:
+                if not abort.is_set():
+                    self.knowledge_error = error
+                    self.knowledge_verified = not error
 
     def answer(self, text, *, context=None):
         if not self.enabled or not self.slots.acquire(blocking=False):

@@ -55,6 +55,8 @@ body[data-workspace=play] #map-pane>.panel-header:first-child {min-height:44px;p
 .turn-detail .response {display:block;background:#edf7f0;padding:10px 13px;border-radius:3px 11px 11px 11px;line-height:1.65;margin:9px 0 5px}
 .turn-detail .response b {display:block;margin-bottom:2px}
 .talk-audio {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;font-size:12px;margin:0 0 12px}
+.kb-result {padding:2px 7px;border-radius:6px;color:var(--accent);background:var(--green-bg)}
+.kb-result[data-failed=true] {color:var(--amber);background:var(--amber-bg)}
 .talk-section {border-top:1px solid var(--border);padding-top:12px;display:flex;align-items:center;gap:9px;font-weight:650}
 .intent {font-size:12px;padding:3px 8px;border-radius:6px;background:var(--green-bg);color:var(--accent)}
 .intent.fallback {color:var(--amber);background:var(--amber-bg)}
@@ -64,7 +66,7 @@ body[data-workspace=play] #map-pane>.panel-header:first-child {min-height:44px;p
 .turn-detail dd:last-child {font-weight:600;color:var(--accent)}
 #dialogue-pane details,.model-context {border-top:1px solid var(--border);font-size:13px}
 #dialogue-pane summary,.model-context summary {cursor:pointer;color:var(--accent);font-weight:600;padding:12px 0}
-.turn-detail .model-context dd {white-space:pre-line;font-weight:400;color:inherit}
+.turn-detail .model-context dd {white-space:pre-line;overflow-wrap:anywhere;font-weight:400;color:inherit}
 .turn-detail .model-context dl {margin-top:0}
 #turn-list button {display:flex;align-items:center;justify-content:space-between;text-align:left;gap:10px;color:inherit;width:100%;border:0;background:none;border-radius:7px;padding:9px}
 #turn-list button:hover,#turn-list button[aria-pressed=true] {background:var(--green-bg);color:var(--accent)}
