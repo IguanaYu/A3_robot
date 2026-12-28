@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#eef2ee">
+<title>展厅屏幕测试 · A3U</title>
+<style>
+:root{color-scheme:light;font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;color:#152820;background:#eef2ee;--muted:#52665a;--border:#dce5dc;--accent:#15593f;--green-bg:#e6f3e9;--amber:#854e10;--amber-bg:#fff0d4;--red:#862b22;--red-bg:#fdf1ef}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font-size:14px;line-height:1.5}
+button,input{font:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.55}
+button:focus-visible,input:focus-visible{outline:2px solid #147952;outline-offset:3px}
+.page{width:min(1180px,100%);margin-inline:auto;padding:28px clamp(16px,3vw,40px) 56px}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+h1{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.2}
+h1 small{display:block;margin-top:4px;font-size:13px;font-weight:600;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:7px;font-size:13px;font-weight:650;background:#edf1ed;color:#354c40}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill[data-armed="true"]{background:var(--amber-bg);color:var(--amber)}
+.button{min-height:40px;padding:8px 13px;border:1px solid #cbd8ce;border-radius:8px;background:#fff;color:#234334;font-size:14px;font-weight:650;white-space:nowrap}
+.button:hover:not(:disabled){background:#eff6f0}
+.primary{color:#fff;background:var(--accent);border-color:var(--accent)}
+.primary:hover:not(:disabled){background:#104632}
+.arm-on{color:#fff;background:var(--amber);border-color:var(--amber)}
+.arm-on:hover:not(:disabled){background:#6d400c}
+.ok{color:#fff;background:var(--accent);border-color:var(--accent)}
+.bad{color:#fff;background:var(--red);border-color:var(--red)}
+.link{min-height:0;padding:4px 8px;border:0;background:transparent;color:var(--accent)}
+.danger{color:var(--red)}
+.message{padding:11px 13px;margin:0 0 14px;border-radius:8px;overflow-wrap:anywhere;color:var(--accent);border:1px solid #b9d9c4;background:var(--green-bg)}
+.message.error{color:var(--red);border-color:#efccc7;background:var(--red-bg)}
+.panel{background:#fbfdfb;border:1px solid var(--border);border-radius:15px;padding:16px 18px;margin-bottom:16px}
+.steps{margin:0;padding-left:20px;color:#3a4f43}
+.steps li+li{margin-top:4px}
+.arm-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.arm-row p{margin:0;flex:1 1 320px;color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:16px}
+.card{background:#fbfdfb;border:1px solid var(--border);border-radius:15px;padding:16px 18px;display:grid;gap:12px;align-content:start}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.card h2{margin:0;font-size:19px;line-height:1.3}
+.num{display:inline-block;margin-bottom:3px;padding:2px 8px;border-radius:6px;background:#173a2b;color:#e9ffef;font-size:12px;font-weight:700}
+.addr{display:block;margin-top:3px;font:12px Consolas,monospace;color:var(--muted)}
+.net{flex:0 0 auto;padding:4px 9px;border-radius:7px;font-size:12px;font-weight:650;background:#edf1ed;color:#354c40;white-space:nowrap}
+.net[data-ok="true"]{background:var(--green-bg);color:var(--accent)}
+.net[data-ok="false"]{background:var(--red-bg);color:var(--red)}
+.hints small,.hint{color:var(--muted);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.chip{min-height:34px;padding:5px 10px;border:1px solid #b9d9c4;border-radius:999px;background:var(--green-bg);color:var(--accent);font-size:13px;font-weight:600;text-align:left}
+.chip:hover:not(:disabled){background:#d8ecdf}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.go{display:flex;align-items:center;gap:6px;font-weight:650}
+.go input,.verdict input{height:40px;border:1px solid #cbd8ce;border-radius:8px;padding:0 10px;background:#fff;color:#20372a}
+.go input{width:86px;text-align:center}
+.verdict input{flex:1 1 220px;min-width:0}
+details{border-top:1px solid var(--border);padding-top:8px}
+summary{cursor:pointer;font-weight:650;color:var(--accent)}
+details .row,details .hint{margin-top:8px;margin-bottom:0}
+.verdict{background:#eaf5ed;color:#164632;border-radius:12px;padding:12px 14px;display:grid;gap:9px}
+.feed{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:13px}
+.feed li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:7px 10px;border-radius:8px;background:#f1f5f1}
+.feed time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:650;white-space:nowrap}
+td[data-status="正确"]{color:var(--accent);font-weight:650}
+td[data-status="异常"]{color:var(--red);font-weight:650}
+.summary{display:grid;gap:4px;margin:0 0 12px;color:#3a4f43}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.toolbar h2{margin:0;font-size:18px}
+.count{color:var(--muted);font-size:13px;font-weight:600}
+footer{margin-top:20px;color:var(--muted);font-size:12px}
+@media(max-width:560px){.page{padding-top:18px}.go{flex-basis:100%}.go input{flex:1}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>展厅屏幕测试<small>A3U · 只发切页指令，不连接机器人 · 关闭黑色窗口即停止</small></h1>
+    <span class="pill" id="arm-pill" data-armed="false">指令发送 · 已关闭</span>
+  </header>
+  <div class="message" id="notice" role="status" hidden></div>
+  <section class="panel">
+    <ol class="steps">
+      <li>先给每块屏<b>现在的画面拍张照</b>，测完好切回去。确认播控电脑和播控软件都已启动。</li>
+      <li>点「<b>检测网络</b>」，7 块屏都显示“通”再继续。</li>
+      <li>点「<b>打开允许发送</b>」。每次切页前还会再弹一次确认。</li>
+      <li>每块屏：点一个页码 → 看实屏 → 点「正确 / 异常 / 未核实」，正确时填上<b>实际看到的页面名称</b>。线索页测完后，可以自己填相邻页码继续试。</li>
+      <li>测完点「<b>复制汇总</b>」，粘贴给助手即可。</li>
+    </ol>
+  </section>
+  <section class="panel arm-row">
+    <p id="arm-text">指令发送已关闭。打开后，下面的切页按钮才可用。</p>
+    <button class="button primary" id="arm-toggle" type="button">打开「允许发送」</button>
+    <button class="button" id="ping-all" type="button">检测网络</button>
+  </section>
+  <section class="cards" id="cards" aria-label="展厅屏幕"></section>
+  <section class="panel">
+    <div class="toolbar"><h2>最近发送</h2><span class="count">包括助手通过命令行代发的指令</span></div>
+    <ul class="feed" id="feed"></ul>
+  </section>
+  <section class="panel">
+    <div class="toolbar">
+      <h2>测试记录 <span class="count" id="result-count"></span></h2>
+      <div class="row"><button class="button" id="copy" type="button">复制汇总</button><button class="button" id="refresh" type="button">刷新</button></div>
+    </div>
+    <div class="summary" id="summary"></div>
+    <table>
+      <thead><tr><th>时间</th><th>屏</th><th>指令</th><th>结果</th><th>页面名称 / 现象</th><th></th></tr></thead>
+      <tbody id="results"></tbody>
+    </table>
+  </section>
+  <footer>记录保存在项目目录的 hall-results.jsonl。UDP 没有回执，“已发送”不等于实屏已切换，以现场看到的为准。</footer>
+</div>
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DEST={prev:"上一页",next:"下一页"}, MEDIA={pause:"暂停",play:"播放"};
+let state={armed:false,screens:[],recent:[],results:[]},pings={},pending={},ready=false;
+
+function notice(msg,bad=false){const box=$("#notice");box.textContent=msg;box.hidden=!msg;box.classList.toggle("error",bad)}
+async function call(path,data){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  const body=await r.json();if(!r.ok)throw new Error(body.detail||`请求失败（${r.status}）`);return body}
+const screen=n=>state.screens.find(s=>s.number===n);
+
+function build(){
+  $("#cards").innerHTML=state.screens.map(s=>`<article class="card" data-card="${s.number}">
+    <div class="card-head"><div><span class="num">${s.number} 号屏</span><h2>${esc(s.name)}</h2><small class="addr">${esc(s.ip)} : ${s.port}</small></div>
+      <span class="net" data-net="${s.number}">未检测</span></div>
+    <div class="hints"><small>页面清单 · 来自工作台的屏幕目录，以现场核实为准</small>
+      <div class="chips">${s.hints.map(h=>`<button type="button" class="chip" data-send="${s.number}" data-page="${h.page}">第 ${h.page} 页 · ${esc(h.note)}</button>`).join("")||"<span class=hint>暂无线索，从第 1 页开始试</span>"}</div></div>
+    <div class="row"><button type="button" class="button" data-send="${s.number}" data-page="prev">上一页</button>
+      <label class="go">第 <input type="number" min="1" max="65536" inputmode="numeric" data-page-input="${s.number}" value="${s.hints[0]?.page??1}" aria-label="${esc(s.name)} 目标页码"> 页
+      <button type="button" class="button primary" data-send="${s.number}" data-go>切到这页</button></label>
+      <button type="button" class="button" data-send="${s.number}" data-page="next">下一页</button></div>
+    <details><summary>视频实验：暂停 / 播放（用上面填的页码）</summary>
+      <p class="hint">先确认这块屏正在播放该页的视频。可能中断或从头重播。</p>
+      <div class="row"><button type="button" class="button" data-send="${s.number}" data-media="pause">暂停</button><button type="button" class="button" data-send="${s.number}" data-media="play">播放</button></div></details>
+    <div class="verdict" data-verdict="${s.number}" hidden></div>
+  </article>`).join("");
+  updateArm();updatePings();
+}
+function updateArm(){
+  const on=state.armed;
+  $("#arm-pill").dataset.armed=on;$("#arm-pill").textContent="指令发送 · "+(on?"已开启":"已关闭");
+  const t=$("#arm-toggle");t.textContent=on?"关闭「允许发送」":"打开「允许发送」";t.classList.toggle("arm-on",on);t.classList.toggle("primary",!on);
+  $("#arm-text").textContent=on?"指令发送已开启。点页码会先弹确认，确认后立即发到现场。":"指令发送已关闭。打开后，下面的切页按钮才可用。";
+  $$("[data-send]").forEach(b=>b.disabled=!on);
+}
+function updatePings(){for(const s of state.screens){const el=$(`[data-net="${s.number}"]`),p=pings[s.number];
+  el.dataset.ok=p?String(p.ok):"";el.textContent=p?(p.ok?(p.ms==null?"通":`通 · ${p.ms} ms`):"不通"):"未检测"}}
+function updateVerdict(n){
+  const box=$(`[data-verdict="${n}"]`),p=pending[n];
+  box.hidden=!p;
+  if(p)box.innerHTML=`<div>已发送 ${esc(p.time.slice(11,19))} · <b>${esc(p.method)} · ${esc(p.dest)}</b> · UDP 无回执，请看实屏</div>
+    <div class="row"><button type="button" class="button ok" data-record="${n}" data-status="正确">✓ 正确</button><button type="button" class="button bad" data-record="${n}" data-status="异常">✗ 异常</button><button type="button" class="button" data-record="${n}" data-status="未核实">未核实</button></div>
+    <input maxlength="80" data-title="${n}" placeholder="正确 → 填实际页面名称；异常 → 填看到的现象">`;
+}
+async function doSend(number,page,media){
+  if(!state.armed)return notice("指令发送已关闭，先点上方「打开允许发送」。",true);
+  if(!Number.isInteger(page)||page<1)return notice("请先填一个有效的页码（1 起的整数）。",true);
+  const s=screen(number),dest=DEST[page]||`第 ${page} 页`,what=media?MEDIA[media]:"切页";
+  if(!confirm(`将向现场「${s.name}」发送：${what} ${dest}${media?"（视频实验）":""}\n\n确认发送？`))return;
+  try{const r=await call("/api/send",{number,page,media:media||null});
+    pending[number]=r.sent;updateVerdict(number);state.recent=r.recent;renderFeed();notice(`已发送：${s.name} ${what} ${dest}。UDP 无回执，请看实屏。`)}
+  catch(err){notice(err.message,true)}
+}
+async function doRecord(number,status){
+  const p=pending[number];if(!p)return;
+  let title=$(`[data-title="${number}"]`)?.value.trim()||"";
+  // An absolute page marked correct becomes a catalogue name in the CLI `sync`.
+  if(status==="正确"&&Number.isInteger(p.page)&&!title){
+    const t=prompt(`「${p.name}」第 ${p.page} 页实际显示的名称是什么？\n直接回车跳过；点取消则不记录。`);if(t===null)return;title=t.trim()}
+  try{const r=await call("/api/record",{number,page:p.page,method:p.method,status,title});
+    delete pending[number];updateVerdict(number);renderResults(r.results)}
+  catch(err){notice(err.message,true)}
+}
+async function doDelete(i){
+  if(!confirm("删除这条记录？"))return;
+  try{renderResults((await call("/api/results/delete",{index:i})).results)}catch(err){notice(err.message,true)}
+}
+document.addEventListener("click",async e=>{
+  const send=e.target.closest("[data-send]"),rec=e.target.closest("[data-record]"),del=e.target.closest("[data-del]");
+  if(send){const n=+send.dataset.send;await doSend(n,("go" in send.dataset||send.dataset.media)?+$(`[data-page-input="${n}"]`).value:send.dataset.page,send.dataset.media||null)}
+  if(rec)await doRecord(+rec.dataset.record,rec.dataset.status);
+  if(del)await doDelete(+del.dataset.del);
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&e.target.matches("[data-page-input]")){e.preventDefault();doSend(+e.target.dataset.pageInput,+e.target.value,null)}
+});
+function renderFeed(){
+  const items=state.recent.slice(-12).reverse();
+  $("#feed").innerHTML=items.length?items.map(r=>`<li><span><b>${r.number} 号 ${esc(r.name)}</b> → ${esc(r.method)} · ${esc(r.dest)}</span><time>${esc(r.time.slice(11,19))} · 出口 ${esc(r.local)}</time></li>`).join(""):"<li>还没有发送指令</li>";
+}
+// The last verdict per absolute page wins, matching hall_test.approved.
+function latest(rows){const pages={};rows.filter(r=>r.method==="直连"&&Number.isInteger(r.page)).forEach(r=>pages[`${r.number}:${r.page}`]=r);return Object.values(pages)}
+function renderResults(rows){
+  state.results=rows;
+  const count={};rows.forEach(r=>count[r.status]=(count[r.status]||0)+1);
+  $("#result-count").textContent=`共 ${rows.length} 条 · 正确 ${count.正确||0} · 异常 ${count.异常||0} · 未核实 ${count.未核实||0}`;
+  $("#results").innerHTML=[...rows].reverse().map((r,k)=>{const i=rows.length-1-k;
+    return `<tr><td>${esc(r.time.slice(5,19).replace("T"," "))}</td><td>${r.number} 号 ${esc(r.name)}</td><td>${esc(r.method)} · ${DEST[r.page]||`第 ${esc(r.page)} 页`}</td><td data-status="${esc(r.status)}">${esc(r.status)}</td><td>${esc(r.title)}</td><td><button type="button" class="button link danger" data-del="${i}">删除</button></td></tr>`}).join("");
+  renderSummary(rows);
+}
+function renderSummary(rows){
+  const pages=latest(rows);
+  $("#summary").innerHTML=state.screens.map(s=>{
+    const mine=pages.filter(r=>r.number===s.number),ok=mine.filter(r=>r.status==="正确").sort((a,b)=>a.page-b.page),bad=mine.filter(r=>r.status==="异常");
+    return `<div><b>${s.number} 号 ${esc(s.name)}</b>：已确认 ${ok.length?ok.map(r=>`第 ${r.page} 页「${esc(r.title||"未命名")}」`).join("、"):"无页面"}${bad.length?`；异常：${bad.map(r=>`第 ${r.page} 页`).join("、")}`:""}</div>`}).join("");
+}
+$("#copy").onclick=async()=>{
+  const pages=latest(state.results),lines=[`展厅屏幕测试汇总 · ${new Date().toLocaleString("zh-CN")}`,
+    `网络：${state.screens.filter(s=>pings[s.number]?.ok).length} / ${state.screens.length} 通`];
+  for(const s of state.screens){
+    const mine=pages.filter(r=>r.number===s.number),ok=mine.filter(r=>r.status==="正确").sort((a,b)=>a.page-b.page),bad=mine.filter(r=>r.status==="异常");
+    lines.push(`${s.number}号屏 ${s.name}（${s.ip}:${s.port}）：${ok.length?ok.map(r=>`第${r.page}页「${r.title||"未命名"}」`).join("、"):"未确认任何页面"}${bad.length?`；异常：${bad.map(r=>`第${r.page}页${r.title?`（${r.title}）`:""}`).join("、")}`:""}`);
+  }
+  try{await navigator.clipboard.writeText(lines.join("\n"));notice("汇总已复制，可以直接粘贴。")}
+  catch{notice("复制失败，请截图记录表。",true)}
+};
+$("#refresh").onclick=()=>poll();
+$("#ping-all").onclick=async()=>{
+  const b=$("#ping-all");b.disabled=true;b.textContent="检测中…";
+  try{(await call("/api/ping",{})).pings.forEach(p=>pings[p.number]=p);updatePings()}
+  catch(err){notice(err.message,true)}
+  finally{b.disabled=false;b.textContent="检测网络"}
+};
+$("#arm-toggle").onclick=async()=>{
+  try{const s=await call("/api/arm",{armed:!state.armed});state.armed=s.armed;updateArm();notice("")}catch(err){notice(err.message,true)}
+};
+function load(s){ready=true;Object.assign(state,s);build();renderFeed();renderResults(s.results);delete $("#notice").dataset.offline;notice("")}
+async function poll(){
+  try{
+    const s=await (await fetch("/api/state")).json(),box=$("#notice");
+    if(!ready)return load(s); // The page was opened before the service answered.
+    if(s.armed!==state.armed){state.armed=s.armed;updateArm()}
+    if(JSON.stringify(s.recent)!==JSON.stringify(state.recent)){state.recent=s.recent;renderFeed()}
+    if(JSON.stringify(s.results)!==JSON.stringify(state.results))renderResults(s.results);
+    if(box.dataset.offline){delete box.dataset.offline;notice("")}
+  }catch{$("#notice").dataset.offline="1";notice("连不上本机服务。请确认那个黑色窗口还开着；关掉后重新双击「启动屏幕测试网页.cmd」。",true)}
+}
+setInterval(poll,2000);
+(async()=>{try{load(await (await fetch("/api/state")).json())}
+  catch{notice("连不上本机服务。请双击「启动屏幕测试网页.cmd」，服务启动后本页会自动恢复。",true)}})();
+</script>
+</body>
+</html>
