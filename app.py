@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, StrictBool
 
 from aimdk_map import AimDKMap, MapError, map_id, map_image, map_points
 from deepseek_client import DeepSeekClient
+from lingxin_kb import LingxinKnowledge
 from localization import project_pose, read_torso_pose
 from navigation import Navigation, NavigationError
 from guide import GuideRun, GuideStore, Plan, Point, Segment, resolve, resources
@@ -416,7 +417,8 @@ def connect_voice():
             return voice.status()
         settings = load_settings(ROOT / "voice.local.json")
         session = VoiceSession(None, None, None,
-                               chat_client=DeepSeekClient.from_config(settings["deepseek"]))
+                               chat_client=DeepSeekClient.from_config(settings["deepseek"]),
+                               knowledge_client=LingxinKnowledge.from_config(settings))
         return connect_session(session, settings)
 
 
@@ -445,7 +447,8 @@ def start_voice(device: VoiceStart):
             voice.set_guidance(address, snapshot, voice_command)
             return voice.status()
         session = VoiceSession(address, snapshot, voice_command,
-                               chat_client=DeepSeekClient.from_config(settings["deepseek"]))
+                               chat_client=DeepSeekClient.from_config(settings["deepseek"]),
+                               knowledge_client=LingxinKnowledge.from_config(settings))
         return connect_session(session, settings)
 
 
@@ -471,6 +474,15 @@ def toggle_chat(command: ChatControl):
         if voice is None:
             raise NavigationError("请先连接灵心。")
         voice.set_chat(command.enabled)
+        return voice.status()
+
+
+@app.post("/api/voice/knowledge")
+def toggle_knowledge(command: ChatControl):
+    with voice_lifecycle:
+        if voice is None:
+            raise NavigationError("请先连接灵心。")
+        voice.set_knowledge(command.enabled)
         return voice.status()
 
 
@@ -519,8 +531,12 @@ def simulate_utterance(command: SimulatedUtterance):
     if not command.text.strip():
         raise NavigationError("请输入一句模拟语音。")
     model = getattr(app.state, "simulation_chat", None)
-    chat = model.answer if model and model.enabled else None
-    return handle_tour_speech(command.text.strip(), command.session_id, chat=chat)
+    with dispatch:
+        chat = model.answer if model and model.enabled else None
+        knowledge = model.search if chat and model.knowledge_enabled else None
+        knowledge_abort = model.knowledge_abort if knowledge else None
+    return handle_tour_speech(command.text.strip(), command.session_id, chat=chat,
+                              knowledge=knowledge, knowledge_abort=knowledge_abort)
 
 
 @app.post("/api/tour/simulate/chat")
@@ -530,6 +546,16 @@ def switch_simulation_chat(command: ChatControl):
         raise HTTPException(403, "仅模拟工作台支持独立问答。")
     with dispatch:
         model.switch(command.enabled)
+        return model.status()
+
+
+@app.post("/api/tour/simulate/knowledge")
+def switch_simulation_knowledge(command: ChatControl):
+    model = getattr(app.state, "simulation_chat", None)
+    if not getattr(app.state, "offline", False) or not model:
+        raise HTTPException(403, "仅模拟工作台支持独立知识库问答。")
+    with dispatch:
+        model.switch_knowledge(command.enabled)
         return model.status()
 
 

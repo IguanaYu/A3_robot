@@ -11,6 +11,7 @@ from threading import BoundedSemaphore, Event, Lock, Thread
 
 from aimdk_map import MapError, map_points
 from deepseek_client import ChatFallback, DeepSeekError
+from lingxin_kb import KnowledgeError
 from navigation import NavigationError, POINT_TYPES
 
 
@@ -84,13 +85,14 @@ def load_settings(path):
     address = settings.get("robot_address")
     result["robot_address"] = address.strip() if isinstance(address, str) else ""
     result["deepseek"] = settings.get("deepseek")
+    result["knowledge"] = settings.get("knowledge")
     return result
 
 
 class VoiceSession:
     """One SDK connection with optional map-bound guidance."""
 
-    def __init__(self, address, snapshot, handler, *, chat_client=None):
+    def __init__(self, address, snapshot, handler, *, chat_client=None, knowledge_client=None):
         self.sdk = None
         self.lock = Lock()
         self.closed = False
@@ -106,6 +108,11 @@ class VoiceSession:
         self.chat_error = ""
         self.chat_verified = False
         self.probe_error = ""
+        self.knowledge_client = knowledge_client
+        self.knowledge_enabled = False
+        self.knowledge_error = ""
+        self.knowledge_verified = False
+        self.knowledge_abort = Event()
         self.questions = {}
         self.program = None
         self.program_abort = None
@@ -152,6 +159,10 @@ class VoiceSession:
                     "program": self.program[1] if self.program else "",
                     "program_agent": self.program[0] if self.program else "",
                     "agents": list(self.online_agents),
+                    "knowledge": {"available": self.knowledge_client is not None,
+                                  "enabled": self.knowledge_enabled, "error": self.knowledge_error,
+                                  "verified": self.knowledge_verified,
+                                  "agent": self.knowledge_client.agent_code if self.knowledge_client else ""},
                     "deepseek": {"available": self.chat_client is not None, "enabled": self.chat_enabled,
                                  "busy": bool(self.questions), "error": self.chat_error,
                                  "verified": self.chat_verified, "probe_error": self.probe_error}}
@@ -170,6 +181,37 @@ class VoiceSession:
             if not self.closed and self.chat_enabled:
                 self.probe_error = error
                 self.chat_verified = not error
+            if self.closed or not self.knowledge_enabled:
+                return
+            knowledge_abort = self.knowledge_abort
+        error = ""
+        try:
+            self.knowledge_client.check_connection()
+        except KnowledgeError as exc:
+            error = str(exc)
+        with self.lock:
+            if not knowledge_abort.is_set():
+                self.knowledge_error = error
+                self.knowledge_verified = not error
+
+    def _disable_knowledge(self):
+        self.knowledge_enabled = self.knowledge_verified = False
+        self.knowledge_error = ""
+        self.knowledge_abort.set()
+        self.knowledge_abort = Event()
+
+    def set_knowledge(self, enabled):
+        with self.lock:
+            if self.closed:
+                raise NavigationError("灵心连接已关闭。")
+            if enabled and self.knowledge_client is None:
+                raise NavigationError("未配置知识库，请填写 knowledge.agent_code 后重新连接灵心。")
+            if enabled and not self.chat_enabled:
+                raise NavigationError("请先开启 DeepSeek 问答。")
+            if enabled:
+                self.knowledge_enabled = True
+            else:
+                self._disable_knowledge()
 
     def set_chat(self, enabled):
         with self.lock:
@@ -182,6 +224,7 @@ class VoiceSession:
             self.chat_verified = False
             if not enabled:
                 self.questions.clear()
+                self._disable_knowledge()
 
     def _offline(self, message):
         self._unbind_program()
@@ -244,6 +287,27 @@ class VoiceSession:
 
     def _program_request(self, binding, text, abort, send, interrupt):
         agent_id, session_id, handler = binding
+        with self.lock:
+            use_chat = self.chat_enabled
+            knowledge_abort = self.knowledge_abort if use_chat and self.knowledge_enabled else None
+
+        def search(question):
+            if abort.is_set() or knowledge_abort.is_set():
+                return []
+            if not self.chat_slots.acquire(blocking=False):
+                raise KnowledgeError("问答繁忙，请稍后重试")
+            error = ""
+            try:
+                return self.knowledge_client.search(question)
+            except KnowledgeError as exc:
+                error = str(exc)
+                raise
+            finally:
+                self.chat_slots.release()
+                with self.lock:
+                    if not abort.is_set() and not knowledge_abort.is_set():
+                        self.knowledge_error = error
+                        self.knowledge_verified = not error
 
         def answer(reply):
             with self.lock:
@@ -268,7 +332,8 @@ class VoiceSession:
 
         try:
             if not abort.is_set():
-                handler(text, session_id, abort=abort, chat=chat if self.chat_enabled else None,
+                handler(text, session_id, abort=abort, chat=chat if use_chat else None,
+                        knowledge=search if knowledge_abort else None, knowledge_abort=knowledge_abort,
                         send=answer, interrupt=interrupt, source=agent_id)
         except NavigationError as exc:
             answer(str(exc))
@@ -475,6 +540,7 @@ class VoiceSession:
     def close(self):
         with self.lock:
             self.closed = True
+            self._disable_knowledge()
             self.authenticated = False
             self._offline("语音带路已关闭")
         if self.sdk:

@@ -564,6 +564,21 @@ function renderVoice() {
   }
   setSwitch("voice-toggle", guiding || (waiting && !ready), blocked || !connected || (!guiding && !waiting && !ready));
 
+  const lab = window.offlineLab;
+  const kb = lab ? simulationChat?.knowledge : sdk?.knowledge;
+  const chatOn = lab ? simulationChat?.enabled : chat?.enabled;
+  const disconnected = !lab && !sdk?.authenticated;
+  setSwitch("kb-toggle", kb?.enabled, (lab ? switchingVoice : blocked) ||
+    !kb?.available || !chatOn || (disconnected && !kb.enabled));
+  const kbLabel = disconnected ? "未连接" : !kb?.available ? "未配置" : !kb.enabled ? "未开启" :
+    checkingChat ? "检查中" : kb.error ? "连接失败" : kb.verified ? "已连接" : "已开启";
+  setStatus("kb-state", disconnected || !kb?.enabled || checkingChat ? "" : kb.error ? "error" : "online", kbLabel);
+  const kbError = kb?.enabled && kb.error;
+  $("kb-notice").textContent = !kb ? "" : !kb.available ?
+    "知识库需在 voice.local.json 配置灵心应用凭证和 knowledge.agent_code。" :
+    (chatOn ? "" : "请先开启 DeepSeek 问答。") +
+    "开启知识库后，节目追问会发往灵心检索，命中片段会随问题发给 DeepSeek。";
+
   if (!connected) setStatus("voice-state", "", switchingVoice ? "连接中" : "未连接");
   else if (sdk.authenticated) setStatus("voice-state", "online", sdk.online ? "智能体在线" : "已连接 · 待上线");
   else if (sdk.message === "正在连接灵心") setStatus("voice-state", "", "连接中");
@@ -573,7 +588,7 @@ function renderVoice() {
   if (window.offlineLab) {
     $("voice-detail").textContent=!simulationChat ? "当前服务不支持模拟问答，请用新版工作台。" :
       !simulationChat.available ? "配置 DeepSeek API Key 后重新启动模拟工作台。" : chatNotice+"机器人和屏幕仍为模拟。";
-    $("voice-error").textContent=voiceError;
+    $("voice-error").textContent=[voiceError,kbError].filter(Boolean).join(" · ");
     setStatus("guide-mode","","模拟");
     return;
   }
@@ -597,7 +612,7 @@ function renderVoice() {
     sdk.map_name + " / " + new URL(sdk.address).host : "";
   if (sdk?.program && chat?.available) $("voice-detail").textContent+=" "+chatNotice;
   $("voice-error").textContent = [voiceError, connected && !sdk.authenticated && sdk.message !== "正在连接灵心" && sdk.message,
-    chat?.probe_error || (chat?.error && "上次问答 · " + chat.error)].filter(Boolean).join(" · ");
+    chat?.probe_error || (chat?.error && "上次问答 · " + chat.error), kbError].filter(Boolean).join(" · ");
 }
 
 function autoStartGuide() {
@@ -621,19 +636,18 @@ async function switchVoice(action, data = {}) {
     renderVoice();
     schedulePoll(0);
   }
-  if (!voiceError && (action === "connect" || action === "chat")) checkChat();
+  if (!voiceError && (action === "connect" || action === "chat" || (action === "knowledge" && data.enabled))) checkChat();
   if (action === "connect" && !voiceError) return autoStartGuide();
 }
 
 $("sdk-toggle").addEventListener("click", () => switchVoice(voiceSession?.enabled ? "stop" : "connect"));
-async function toggleChat() {
-  if (!window.offlineLab) return switchVoice("chat", {enabled: !voiceSession.deepseek.enabled});
-  if (switchingVoice || !simulationChat?.available) return;
+async function switchSimulation(action, enabled) {
+  if (switchingVoice) return;
   switchingVoice=true;
   voiceError="";
   renderVoice();
   try {
-    simulationChat=await request("/api/tour/simulate/chat", {enabled:!simulationChat.enabled});
+    simulationChat=await request("/api/tour/simulate/"+action, {enabled});
   } catch (error) {
     voiceError=error.message;
   } finally {
@@ -642,7 +656,16 @@ async function toggleChat() {
     schedulePoll(0);
   }
 }
+function toggleChat() {
+  if (!window.offlineLab) return switchVoice("chat", {enabled: !voiceSession.deepseek.enabled});
+  if (simulationChat?.available) return switchSimulation("chat", !simulationChat.enabled);
+}
+function toggleKnowledge() {
+  if (!window.offlineLab) return switchVoice("knowledge", {enabled: !voiceSession.knowledge.enabled});
+  if (simulationChat?.knowledge?.available) return switchSimulation("knowledge", !simulationChat.knowledge.enabled);
+}
 $("chat-toggle").addEventListener("click",toggleChat);
+$("kb-toggle").addEventListener("click",toggleKnowledge);
 $("voice-toggle").addEventListener("click", () => {
   if ($("voice-toggle").getAttribute("aria-checked") === "true") switchVoice("unguided");
   else if (isCurrentMap() && !snapshot.warning) switchVoice("start", {address: mapAddress, map_id: snapshot.id});

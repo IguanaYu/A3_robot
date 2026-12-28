@@ -3,6 +3,7 @@ from collections import deque
 from threading import Event
 
 from deepseek_client import ChatFallback, DeepSeekError
+from lingxin_kb import KnowledgeError
 from navigation import NavigationError
 from tour_intent import Intent, classify, key, page_passage, passages
 
@@ -210,7 +211,7 @@ class TourDialogue:
             if not item:
                 return f"{label}，这页没有配置讲稿。"
             if any(w in key(heard) for w in ("哪年", "几个", "多少", "为什么", "何时", "哪些企业")):
-                return f"正在讨论{label}，还没有接入展项知识库，暂时查不到这项资料。"
+                return f"正在讨论{label}，暂时无法从讲稿确认这项资料。"
             parts = live.program.stops[item.station].plan.parts
             said = self.heard_parts(item)
             n = said[-1] if said else next((n for n in range(item.first, item.end) if parts[n].text), None)
@@ -245,8 +246,8 @@ class TourDialogue:
             return f"从第 {first+1} 段继续主线"
         raise NavigationError("请说出要执行的操作。")
 
-    def handle(self, text, session_id, *, abort=None, chat=None, interrupt=None, send=None,
-               available=None, source="offline"):
+    def handle(self, text, session_id, *, abort=None, chat=None, knowledge=None, knowledge_abort=None,
+               interrupt=None, send=None, available=None, source="offline"):
         """Shared entry for an authorized SDK event or a local-only simulation.
         Never join the player or call an external model with dispatch held.
         """
@@ -276,6 +277,7 @@ class TourDialogue:
             action = intent.action
             detail.update(action=action, target=self.label(intent.ref), topic=self.label(self.topic))
             use_chat = chat is not None and action in {"question", "page_question"}
+            use_knowledge = use_chat and knowledge is not None
             context = self._chat_context(live, source) if use_chat else None
             if intent.passage:
                 p = intent.passage
@@ -296,7 +298,9 @@ class TourDialogue:
             worker = tour.thread if tour.pending else None
 
         def stale():
-            return self.turn != turn or abort.is_set() or tour.live.id != session_id
+            # A knowledge toggle cancels only model questions from the previous opt-in.
+            return (self.turn != turn or abort.is_set() or tour.live.id != session_id
+                    or (use_knowledge and knowledge_abort is not None and knowledge_abort.is_set()))
 
         def record(reply):
             # Called under the dispatch lock before a newly started player can report speech.
@@ -341,6 +345,23 @@ class TourDialogue:
             if action == "page_question":
                 self.topic, self.topic_group = intent.ref, intent.passage
             version = tour.live.version
+
+        if use_knowledge:
+            try:
+                hits = knowledge(text)
+                if hits:
+                    context["知识库资料"] = hits
+                    detail["knowledge"] = f"已检索 · 命中 {len(hits)} 条"
+                else:
+                    context["知识库状态"] = "没有查到相关资料"
+                    detail["knowledge"] = "已检索 · 没有相关资料"
+            except KnowledgeError as exc:
+                context["知识库状态"] = "知识库暂时连不上"
+                detail["knowledge"] = f"检索失败 · {exc}"
+            # A newer utterance or operator action may have superseded this slow lookup.
+            with tour.lock:
+                if stale() or tour.live.version != version:
+                    return None
 
         detail["origin"] = "本地固定提示"
         try:
