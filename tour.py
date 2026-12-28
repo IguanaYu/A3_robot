@@ -44,8 +44,7 @@ class Program(BaseModel):
     stops: list[Station] = Field(min_length=1)
 
     def validate_robot(self, robot, map_id):
-        if robot.current_id() != map_id:
-            raise NavigationError("工作地图已更换，请重新读图。")
+        # A program may be saved for any stored map. Starting playback checks the working map again.
         topo = robot.call("mm.get_topo_msgs", {"map_id": int(map_id)})
         for stop in self.stops:
             stop.point.check_topology(topo)

@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eef2ee">
   <title>A3U 导览工作台</title>
-  <link rel="stylesheet" href="/web/style.css?v=5">
+  <link rel="stylesheet" href="/web/style.css?v=6">
   <link rel="stylesheet" href="/web/guide.css?v=5">
   <link rel="stylesheet" href="/web/tour.css?v=6">
-  <script src="/web/map.js?v=10" defer></script>
-  <script src="/web/guide.js?v=7" defer></script>
-  <script src="/web/tour.js?v=9" defer></script>
-  <link rel="stylesheet" href="/web/screens.css?v=2">
+  <script src="/web/map.js?v=12" defer></script>
+  <script src="/web/guide.js?v=8" defer></script>
+  <script src="/web/tour.js?v=10" defer></script>
+  <link rel="stylesheet" href="/web/screens.css?v=3">
   <link rel="stylesheet" href="/web/studio.css?v=4">
-  <script src="/web/screens.js?v=5" defer></script>
+  <script src="/web/screens.js?v=6" defer></script>
   <script src="/web/studio.js?v=5" defer></script>
   <link rel="stylesheet" href="/web/dialogue.css?v=4">
   <script src="/web/dialogue.js?v=4" defer></script>
@@ -131,10 +131,13 @@
               <h2 id="map-name">正在加载地图…</h2>
               <div class="panel-actions">
                 <div id="tour-map-actions" class="tour-row"></div>
+                <label id="map-choice-wrap" class="map-choice" hidden>地图
+                  <select id="map-choice" aria-label="选择地图" title="选择要查看和编排的地图"></select></label>
                 <span id="source" class="source" hidden></span>
                 <button id="read-pose" type="button" class="button" hidden>立即刷新位置</button>
               </div>
             </header>
+            <p id="map-notice" class="map-notice" role="status" hidden></p>
             <div id="viewport" class="viewport" tabindex="0" aria-label="地图画布，可拖动，使用加号和减号键缩放" aria-keyshortcuts="+ - 0">
               <p id="placeholder" class="placeholder" hidden></p>
               <div id="map-layer" class="map-layer" hidden>

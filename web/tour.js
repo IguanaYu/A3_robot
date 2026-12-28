@@ -18,7 +18,8 @@ const onTourMap = () => touring.live && snapshot?.source === "robot" &&
 const programList = () => snapshot?.programs || [];
 const mapPoint = id => snapshot?.points.find(p => p.id === id);
 const isRunningOther = () => guideTask?.active || (navigationTask?.active && !touring.live?.active);
-const tourBlocked = () => touring.busy || busy || navigationBusy || guideBusy || !isCurrentMap() || !touring.supported;
+// Editing needs a map read from the robot; starting playback also needs the robot to be on it.
+const tourBlocked = () => touring.busy || busy || navigationBusy || guideBusy || !isRobotMap() || !touring.supported;
 const editingStop = () => !touring.order && touring.program?.stops[touring.index];
 const atEnd = live => ["finished","ended"].includes(live.phase);
 const liveCursor = live => live.single || live.main;
@@ -64,8 +65,8 @@ function copyDefault(point) {
 
 function openTourPage(page, source=null, copy=false) {
   if (touring.busy || guideBusy || !canDiscardProgram()) return;
-  if (page !== "map" && (!isCurrentMap() || !touring.supported)) {
-    notifyTour(touring.supported ? "请先读取机器人当前地图，再编排或载入节目。" : "请确认本机服务已升级并重新加载页面。", true);
+  if (page !== "map" && (!isRobotMap() || !touring.supported)) {
+    notifyTour(touring.supported ? "请先读取机器人的地图，再编排或载入节目。" : "请确认本机服务已升级并重新加载页面。", true);
     return;
   }
   resetTourView();
@@ -302,11 +303,14 @@ function renderConsole(live) {
   const cursor=liveCursor(live), current=liveStop(live), stopList=program.stops;
   const end=atEnd(live), wait=phase==="waiting", label=tourPhase(live);
   const busyStop=touring.busy || switching;
-  const blocked=tourBlocked() || switching || isRunningOther() || Boolean(navPollError);
+  // A program may be loaded for a map the robot is not on, but nothing starts there.
+  const away=!isCurrentMap();
+  const blocked=tourBlocked() || away || switching || isRunningOther() || Boolean(navPollError);
   const action=active?"pause":end?"restart":"resume";
   const caption=active?"暂停":end?"从头播放":wait?"继续主线":single?"继续插播":phase==="ready"?"开始播放":"继续播放";
   const moveButton = tourButton(action,caption,"button primary play-button",active?touring.busy:blocked);
-  tourText("tour-transport",`<div><b>${single?"插播":"主线"} · ${safe(current.point.name)}</b>
+  tourText("tour-transport",(away?`<p class="warn" role="status">机器人当前不在这张地图上。用遥控器把它定位到「${safe(snapshot.name)}」，再在右上角重新读取地图，就能开始播放。</p>`:"")+
+    `<div><b>${single?"插播":"主线"} · ${safe(current.point.name)}</b>
     <p class="hint">${label} · ${end?"本次播放结束":phase==="ready"?"第 "+(main.index+1)+" 站":partLabel(cursor.part)}</p></div>
     <div class="tour-row">${tourButton("prev","上一站","button",blocked||end||single||!main.index)}${moveButton}
     ${tourButton("next","下一站","button",blocked||end||single||main.index>=stopList.length-1)}</div>
@@ -423,6 +427,9 @@ async function controlTour(action, index=null, program=null) {
   const live=touring.live;
   const emergency=["stop","pause"].includes(action);
   if (!emergency && (tourBlocked()||navPollError)) return;
+  // Loading is allowed for a map the robot is not on. Nothing may start there.
+  if (!emergency && action!=="load" && !isCurrentMap())
+    return notifyTour("机器人当前不在这张地图上。用遥控器定位到这张地图并重新读取后，再开始播放。",true);
   if (action==="load" && live && !atEnd(live) &&
       !confirm("载入「"+program.name+"」将替换当前场次「"+live.program.name+"」的进度。载入后等待手动开始，继续吗？")) return;
   if (action==="stop" && !confirm("结束这次导览？保留节目编排，下一次可从头播放。")) return;

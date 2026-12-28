@@ -59,11 +59,11 @@ class Point(BaseModel):
     u: float | None
     v: float | None
 
-    def check(self, robot, map_id):
-        if robot.current_id() != map_id:
+    def check(self, robot, map_id, *, require_current=True):
+        # Editing may target any stored map. Playback needs the robot to be working on it.
+        if require_current and robot.current_id() != map_id:
             raise NavigationError("工作地图已变化，请重新读图。")
-        data = robot.call("mm.get_topo_msgs", {"map_id": int(map_id)})
-        self.check_topology(data)
+        self.check_topology(robot.call("mm.get_topo_msgs", {"map_id": int(map_id)}))
 
     def check_topology(self, data):
         matches = [p for p in data.get("points") or [] if str(p.get("point_id")) == self.id]

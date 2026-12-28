@@ -34,7 +34,7 @@ function openGuides() {
   assetRevision++;
   loadingAssets = false;
   library = {motion: [], face: []};
-  if (isCurrentMap()) {
+  if (isRobotMap()) {
     for (const point of snapshot.points) {
       if (!navigableTypes.has(point.type)) continue;
       const record = snapshot.guides[point.id];
@@ -51,7 +51,7 @@ function openGuides() {
 }
 
 async function loadAssets() {
-  if (!isCurrentMap() || loadingAssets) return;
+  if (!isRobotMap() || loadingAssets) return;
   const revision = ++assetRevision;
   loadingAssets = true;
   $("assets").hidden = true;
@@ -105,7 +105,7 @@ function showEditor() {
   $("refresh-assets").hidden = !draft || travelMode;
   window.studio?.script();
   if (!draft) {
-    $("guide-empty").textContent = isCurrentMap() ? "请选择可导航的地图点位。" : "读取当前地图后，可编辑讲解并进行原地试播。";
+    $("guide-empty").textContent = isRobotMap() ? "请选择可导航的地图点位。" : "读取机器人的地图后，可编辑讲解。";
     return;
   }
   const {plan, index} = draft;
@@ -236,14 +236,17 @@ $("arrival-tab").onclick = () => { travelMode = false; showEditor(); };
 
 function renderGuideControls() {
   const active = Boolean(guideTask?.active);
-  const blocked = busy || guideBusy || navigationBusy || touring.busy || !isCurrentMap();
+  // Guides can be saved for any map read from the robot. Trying them needs the robot on it.
+  const away = !isCurrentMap();
+  const blocked = busy || guideBusy || navigationBusy || touring.busy || !isRobotMap();
   const draft = currentDraft();
   if (draft) {
     const part = draft.plan.parts[draft.index];
-    const locked = blocked || active || navigationTask?.active || touring.live?.active;
+    const locked = blocked || away || active || navigationTask?.active || touring.live?.active;
     $("try-part").disabled = locked || !(travelMode ? draft.plan.travelText.trim() : filled(part));
     $("try-station").disabled = locked || !draft.plan.parts.some(filled);
     $("save-guide").disabled = blocked;
+    $("try-part").title = $("try-station").title = away ? "机器人当前不在这张地图上，定位后才能试播。" : "";
   }
   $("live-guide").hidden = guideTask?.phase !== "error";
   if (!$("live-guide").hidden) $("live-guide").textContent = guideTask.name + " · " + guideTask.message;
@@ -277,7 +280,7 @@ function pointRequest() {
 }
 
 async function saveGuide() {
-  if (guideBusy || !isCurrentMap()) return;
+  if (guideBusy || !isRobotMap()) return;
   const draft = currentDraft();
   const point = selection;
   const previous = snapshot.guides[point.id];

@@ -64,6 +64,10 @@ class DemoRobot(Robot):
         super().__init__()
         self.walk = 3
         self.until = 0
+        # A second stored map, so the offline workbench can practise choosing a map the robot is not on.
+        self.maps["23"] = dict(name="二楼 · 离线示例", points=[
+            dict(point_id=1, name="二楼门口", point_type="NaviPointType_NAVI_POINT", pixel_pose={"position": {"u": 300, "v": 110}}),
+            dict(point_id=2, name="沙盘", point_type="NaviPointType_NAVI_POINT", pixel_pose={"position": {"u": 430, "v": 290}})])
 
     def call(self, endpoint, params):
         if endpoint == "resource.get_resource_list":

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import httpx
 
 import app
-from aimdk_map import AimDKMap, CURRENT_MAP, WHOLE_MAP, TOPOLOGY, MAP_METADATA, MapError
+from aimdk_map import AimDKMap, CURRENT_MAP, WHOLE_MAP, TOPOLOGY, MAP_METADATA, STORED_MAPS, MapError
 from guide import GuideStore
 from localization import Transform
 from navigation import ACCEPTED, CANCEL, FAILED, GOAL, IDLE, RUNNING, STATE, SUCCESS, Navigation
@@ -28,6 +28,8 @@ class Robot:
                 ("体验台", 111, 329)], 1)
         ]
         self.image = base64.b64encode((app.ROOT / "sample/map.png").read_bytes()).decode()
+        # Other maps saved on the robot, by id. They can be read while the robot works elsewhere.
+        self.maps = {}
         self.goals, self.speech, self.canceled, self.stopped = [], [], [], []
         self.target = 1
         self.task_id = 0
@@ -46,14 +48,23 @@ class Robot:
         return Transform((uv["u"] / 30 + self.offset, -uv["v"] / 30, 0), (0,0,0,1), self.stamp)
 
     def call(self, endpoint, params):
+        wanted = str(params.get("map_id", self.map_id))
+        if endpoint == STORED_MAPS:
+            return {"map_lists": [
+                dict(map_id=self.map_id, map_name="展厅 · 离线联调", points=self.points, map_index=1),
+                *[dict(map_id=key, map_name=item["name"], points=item["points"], map_index=n + 2)
+                  for n, (key, item) in enumerate(sorted(self.maps.items()))]]}
         if endpoint == CURRENT_MAP:
             return {"map_id": self.map_id}
+        if endpoint in (WHOLE_MAP, TOPOLOGY) and wanted != self.map_id and wanted not in self.maps:
+            raise MapError("地图不存在")
         if endpoint == WHOLE_MAP:
-            return dict(map_id=self.map_id, map_name="展厅 · 离线联调", map_data=self.image)
+            return dict(map_id=wanted, map_name="展厅 · 离线联调" if wanted == self.map_id else self.maps[wanted]["name"],
+                        map_data=self.maps.get(wanted, {}).get("image", self.image))
         if endpoint == MAP_METADATA:
             return dict(map_id=self.map_id, width=581,height=394,origin_x=0,origin_y=0,resolution=30)
         if endpoint == TOPOLOGY:
-            return {"points":self.points}
+            return {"points": self.points if wanted == self.map_id else self.maps[wanted]["points"]}
         if endpoint == "resource.get_resource_list":
             return {"resources":[]}
         if endpoint == GOAL:

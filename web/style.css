@@ -44,6 +44,16 @@ h2 { font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 .connection[data-state="online"], .source[data-state="robot"] { background: var(--green-bg); color: var(--accent); }
 .connection[data-state="error"], .source[data-state="stale"] { background: #fbe8e5; color: #89342c; }
 .source[data-state="sample"] { background: var(--amber-bg); color: var(--amber); }
+.source[data-state="other"] { background: var(--amber-bg); color: var(--amber); }
+.map-choice { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.map-choice select {
+  font: inherit; font-size: 13px; font-weight: 650; height: 34px; max-width: 200px; padding: 0 8px;
+  border: 1px solid #cbd8ce; border-radius: 8px; background: #fff; color: #234334;
+}
+.map-notice {
+  margin: 8px 18px 0; padding: 9px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5;
+  background: var(--amber-bg); color: var(--amber);
+}
 
 .panel { background: #fbfdfb; border: 1px solid var(--border); border-radius: 15px; }
 .toolbar-actions { gap: 8px; }

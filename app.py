@@ -86,6 +86,26 @@ class PoseRequest(Device):
     map_id: str
 
 
+class MapRequest(Device):
+    map_id: str = ""
+
+
+@app.post("/api/maps")
+def list_maps(device: Device):
+    """Maps saved on the robot, so programs can be edited before the robot is moved onto one."""
+    try:
+        with device.client() as client:
+            robot = AimDKMap(client)
+            current, maps = robot.current_id(), robot.stored()
+    except MapError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    for item in maps:
+        item["current"] = item["id"] == current
+    if current not in {item["id"] for item in maps}:
+        maps.insert(0, dict(id=current, name=f"地图 {current}", points=None, current=True))
+    return {"current": current, "maps": maps}
+
+
 class NavigationRequest(PoseRequest):
     point_id: str
     point_name: str
@@ -170,10 +190,14 @@ def check_connection(device: Device):
 
 
 @app.post("/api/map")
-def read_map(device: Device):
+def read_map(device: MapRequest):
+    try:
+        selected = map_id(device.map_id) if device.map_id else None
+    except MapError as exc:
+        raise HTTPException(422, "地图编号无效，请重新选择地图。") from exc
     try:
         with device.client() as client:
-            snapshot = AimDKMap(client).read()
+            snapshot = AimDKMap(client).read(selected)
             snapshot["guides"] = guides.read(device.url(), snapshot["id"])
             snapshot["programs"] = programs.read(device.url(), snapshot["id"])
             snapshot["address"] = device.url()
@@ -230,7 +254,7 @@ def save_guide(device: GuideRequest):
     plan = device.plan.clean()
     with device.client() as client:
         robot = AimDKMap(client)
-        device.point.check(robot, active_map)
+        device.point.check(robot, active_map, require_current=False)
         assets = resolve(robot, plan)
     labels = {key: item["name"] for key, item in assets.items()}
     try:

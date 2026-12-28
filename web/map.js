@@ -30,6 +30,9 @@ let poseTimer;
 let poseRevision = 0;
 let posePending = false;
 let poseHeading = null;
+let mapChoices = [];
+let workingMap = "";
+let chosenMap = savedChoice();
 
 const POSE_INTERVAL_MS = 1000;
 const POSE_RETRY_MS = 3000;
@@ -49,6 +52,23 @@ function rememberAddress() {
     localStorage.setItem("a3u-map-address", address.value.trim());
   } catch {
     // The input remains usable when browser storage is disabled.
+  }
+}
+
+function savedChoice() {
+  try {
+    return localStorage.getItem("a3u-map-choice") || "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberChoice(id) {
+  try {
+    if (id) localStorage.setItem("a3u-map-choice", id);
+    else localStorage.removeItem("a3u-map-choice");
+  } catch {
+    // The selector still works when browser storage is disabled.
   }
 }
 
@@ -89,7 +109,53 @@ function setSource(state, label) {
   source.hidden = false;
   $("read-pose").hidden = state !== "robot";
   if (state !== "robot") clearPose();
+  renderMapNotice();
+  renderMapChoice();
   renderNavigation();
+}
+
+// Editing needs a map that was read from the robot. Moving also needs the robot to be working on it.
+function isRobotMap() {
+  return snapshot?.source === "robot" && ["robot", "other"].includes($("source").dataset.state) &&
+    address.value.trim() === mapAddress;
+}
+
+function renderMapNotice() {
+  const away = snapshot?.source === "robot" && $("source").dataset.state === "other";
+  $("map-notice").hidden = !away;
+  if (!away) return;
+  $("map-notice").textContent = `机器人当前在「${workingMap || "另一张地图"}」。这里可以查看地图、编排和载入节目；` +
+    "试播、前往和播放，要先用遥控器把机器人定位到这张地图，再重新读取。";
+}
+
+function renderMapChoice() {
+  const select = $("map-choice");
+  const shown = snapshot?.source === "robot" && $("source").dataset.state !== "stale" ? snapshot.id : "";
+  $("map-choice-wrap").hidden = !mapChoices.length;
+  if (mapChoices.length) {
+    select.replaceChildren(new Option("跟随机器人当前地图", ""),
+      ...mapChoices.map(m => new Option(m.name + (m.current ? "（机器人当前）" : ""), m.id)));
+    select.value = chosenMap = mapChoices.some(m => m.id === shown) ? shown : "";
+    const picked = mapChoices.find(m => m.id === select.value);
+    $("read").textContent = picked && !picked.current ? "读取所选地图" : "读取当前地图";
+  }
+  select.disabled = busy || !mapChoices.length;
+}
+
+async function refreshMapChoices() {
+  const target = mapAddress;
+  try {
+    const result = await request("/api/maps", { address: target });
+    if (mapAddress !== target) return;
+    mapChoices = result.maps;
+    workingMap = result.maps.find(m => m.current)?.name || "";
+  } catch {
+    // Older helpers cannot list maps; the working map can still be read.
+    mapChoices = [];
+    workingMap = "";
+  }
+  renderMapNotice();
+  renderMapChoice();
 }
 
 async function run(button, pendingText, action, deviceRequest = false) {
@@ -98,7 +164,7 @@ async function run(button, pendingText, action, deviceRequest = false) {
   renderNavigation();
   const originalText = button.textContent;
   button.textContent = pendingText;
-  const inputs = [address, $("check"), $("read"), $("read-pose")];
+  const inputs = [address, $("check"), $("read"), $("read-pose"), $("map-choice")];
   inputs.forEach((input) => { input.disabled = true; });
   $("device-error").textContent = "";
   try {
@@ -120,6 +186,7 @@ async function run(button, pendingText, action, deviceRequest = false) {
     inputs.forEach((input) => { input.disabled = false; });
     busy = false;
     $("read-pose").disabled = posePending;
+    renderMapChoice();
     schedulePose();
     renderNavigation();
   }
@@ -212,13 +279,16 @@ async function showSnapshot(data, deviceAddress = "") {
   selection = null;
   clearPose();
   const isSample = data.source === "sample";
+  // "other": read from the robot, but the robot is working on a different map.
+  const away = data.source === "robot" && data.current === false;
   $("map-name").textContent = data.name;
   $("map-image").src = data.image;
   $("placeholder").hidden = true;
   layer.hidden = false;
   $("map-controls").hidden = false;
   viewport.classList.add("ready");
-  setSource(data.source, isSample ? "历史样例" : "机器人当前地图");
+  setSource(isSample ? "sample" : away ? "other" : "robot",
+    isSample ? "历史样例" : away ? "机器人不在此地图" : "机器人当前地图");
   renderPoints();
   openGuides();
   resetView();
@@ -406,16 +476,34 @@ $("device").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!canReplaceGuides()) return;
   clearPose();
-  readCurrentMap();
+  readMap();
 });
 
-async function readCurrentMap() {
+$("map-choice").addEventListener("change", () => {
+  chosenMap = $("map-choice").value;
+  if (!canReplaceGuides()) return renderMapChoice();
+  clearPose();
+  readMap();
+});
+
+async function readMap() {
+  const target = address.value.trim();
+  const choice = chosenMap;
   const loaded = await run($("read"), "读取中…", async () => {
-    const target = address.value.trim();
-    const data = await request("/api/map", { address: target });
+    let data;
+    try {
+      data = await request("/api/map", choice ? { address: target, map_id: choice } : { address: target });
+    } catch (error) {
+      // A remembered map may have been deleted. Read the working map instead.
+      if (!choice) throw error;
+      chosenMap = "";
+      data = await request("/api/map", { address: target });
+    }
     await showSnapshot(data, target);
     rememberAddress();
+    rememberChoice(chosenMap);
     setStatus("connection", "online", "已连接");
+    await refreshMapChoices();
   }, true);
   if (loaded && !window.offlineLab) autoStartGuide();
 }
@@ -432,9 +520,7 @@ function loadSample() {
 }
 
 function isCurrentMap() {
-  return snapshot?.source === "robot"
-    && $("source").dataset.state === "robot"
-    && address.value.trim() === mapAddress;
+  return isRobotMap() && $("source").dataset.state === "robot";
 }
 
 function setSwitch(id, checked, disabled) {
@@ -682,7 +768,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.title="A3U 离线工作台"+(location.port?" · "+location.port:"");
     address.value = "offline.invalid";
     address.readOnly = true;
-    await readCurrentMap();
+    await readMap();
     if (!isCurrentMap()) return;
     if (touring.live && (touring.live.active || location.hash === "#dialogue")) {
       openTourPage("play");

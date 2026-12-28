@@ -175,7 +175,7 @@
     if(a==="locate"){
       if(changedDraft)return info("请先保存屏幕设置，再打开讲稿。",true);
       if(touring.order)return info("请先完成或取消站点重排。",true);
-      if(touring.busy||guideBusy||!isCurrentMap())return info("请先读取当前地图。",true);
+      if(touring.busy||guideBusy||!isRobotMap())return info("请先读取机器人的地图。",true);
       const program=j===-1?touring.program:programList()[j];
       if(!program)return;
       if(j!==-1)openTourPage("compose",program);

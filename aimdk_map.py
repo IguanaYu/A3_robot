@@ -12,6 +12,7 @@ CURRENT_MAP = "mm.get_current_working_map"
 WHOLE_MAP = "mm.get_2d_whole_map"
 MAP_METADATA = "mm.get_2d_whole_map_meta"
 TOPOLOGY = "mm.get_topo_msgs"
+STORED_MAPS = "mm.get_stored_map_names"
 MAP_ENDPOINTS = {CURRENT_MAP, WHOLE_MAP, TOPOLOGY}
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -96,11 +97,36 @@ class AimDKMap:
         if missing := MAP_ENDPOINTS - available:
             raise MapError(f"RobotDevHelper 缺少地图接口（{', '.join(sorted(missing))}）。")
 
-    def read(self):
+    def stored(self):
+        """Every map saved on the robot, whether or not the robot is working on it."""
+        rows = self.call(STORED_MAPS, {}).get("map_lists")
+        if not isinstance(rows, list):
+            raise MapError("设备没有返回地图列表。")
+        maps, seen = [], set()
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                identifier = map_id(row.get("map_id"))
+            except MapError:
+                continue
+            if identifier in seen:
+                continue
+            seen.add(identifier)
+            name = row.get("map_name")
+            points = row.get("points")
+            maps.append({"id": identifier, "name": (name.strip() if isinstance(name, str) else "") or f"地图 {identifier}",
+                         "points": len(points) if isinstance(points, list) else None})
+        return maps
+
+    def read(self, selected=None):
+        """Read the working map, or any stored map by id. `current` says whether the robot is on it."""
+        target = map_id(selected) if selected else None
         for _ in range(2):
-            active_id = self.current_id()
-            raw = self._call(WHOLE_MAP, active_id)
-            if map_id(raw.get("map_id")) != active_id:
+            working = self.current_id()
+            target = target or working
+            raw = self._call(WHOLE_MAP, target)
+            if map_id(raw.get("map_id")) != target:
                 continue
             encoded = raw.get("map_data")
             if not isinstance(encoded, str):
@@ -112,20 +138,22 @@ class AimDKMap:
             image = map_image(png)
             warning = None
             try:
-                topology = self._call(TOPOLOGY, active_id)
+                topology = self._call(TOPOLOGY, target)
                 points = map_points(topology, image["width"], image["height"])
             except MapError as exc:
                 points = []
                 warning = f"点位读取失败。{exc}"
-            if self.current_id() != active_id:
+            working = self.current_id()
+            if not selected and working != target:
                 continue
             name = raw.get("map_name")
             return {
                 **image,
-                "id": active_id,
-                "name": (name.strip() if isinstance(name, str) else "") or f"地图 {active_id}",
+                "id": target,
+                "name": (name.strip() if isinstance(name, str) else "") or f"地图 {target}",
                 "points": points,
                 "warning": warning,
+                "current": working == target,
                 "read_at": datetime.now(timezone.utc).isoformat(),
                 "source": "robot",
             }
