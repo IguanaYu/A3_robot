@@ -123,7 +123,7 @@ function pickTourPoint(point, index) {
 function editRoute(action, value) {
   const {program, index, order} = touring;
   const list = program.stops;
-  let next = index;
+  let next = index, note = "";
   if (action === "order") touring.order = [];
   else if (action === "undo") order.pop();
   else if (action === "cancelOrder") touring.order = null;
@@ -141,6 +141,12 @@ function editRoute(action, value) {
       next = Math.min(index,list.length-1);
     } else if (action === "replace") {
       list[index].point = structuredClone(mapPoint(list[index].point.id));
+    } else if (action === "point") {
+      // Rebind this stop to another point on the map; the plan travels with it unchanged.
+      const target = mapPoint(String(value));
+      if (!target || target.id === list[index].point.id) return;
+      list[index].point = structuredClone(target);
+      note = `第 ${index+1} 站已换到「${target.name}」，讲稿保持不变，保存节目后生效。`;
     } else if (action === "move") {
       if (value<0 || value>=list.length) return;
       list.splice(value,0,list.splice(index,1)[0]);
@@ -150,7 +156,7 @@ function editRoute(action, value) {
     if (next>=0) selectStop(next);
     else touring.index = -1;
   }
-  notifyTour();
+  notifyTour(note);
   showEditor();
   renderNavigation();
 }
@@ -181,7 +187,11 @@ function renderStation() {
   } else {
     const p = list[index].point, live = mapPoint(p.id);
     const invalid = !live || !samePoint(p, live);
+    const points = snapshot.points.filter(q => navigableTypes.has(q.type));
     html = repeatedStops(list,p,index)+`
+     <div class="tour-row"><label>点位 <select id="station-point" aria-label="更换本站点位">${
+       live ? "" : `<option value="${safe(p.id)}" selected>${safe(p.name)}（已失效）</option>`}${
+       points.map(q=>`<option value="${safe(q.id)}" ${q.id===p.id?"selected":""}>${safe(q.name)}</option>`).join("")}</select></label></div>
      <div class="tour-row spread"><label>站序 <select id="station-order" aria-label="调整本站顺序">${list.map((_,k)=>
        `<option value="${k}" ${k===index?"selected":""}>第 ${k+1} 站</option>`).join("")}</select></label>
      <div class="tour-row">${button("move:"+(index-1),"前移","link",!index)}${button("move:"+(index+1),"后移","link",index===list.length-1)}
@@ -462,6 +472,7 @@ $("program-name").addEventListener("input",()=>{
 });
 $("station-controls").addEventListener("change",e=>{
   if (e.target.id==="station-order") editRoute("move",Number(e.target.value));
+  else if (e.target.id==="station-point") editRoute("point",e.target.value);
 });
 document.addEventListener("click",async event=>{
   const command=event.target.closest("[data-tour]")?.dataset.tour;

@@ -237,6 +237,22 @@ class TourTests(unittest.TestCase):
         self.idle("error")
         self.assertEqual(self.robot.goals,[])
 
+    def test_rebound_stop_keeps_plan_and_drives_to_new_point(self):
+        # The compose page's 「点位」 menu moves a stop to another saved point; the plan travels with it.
+        rebound = copy.deepcopy(self.program)
+        rebound["stops"][0]["point"] = self.points[6]
+        rebound["stops"][1]["point"] = self.points[3]
+        saved = self.save(rebound)
+        self.assertEqual([s["point"] for s in saved["stops"]],
+                         [self.points[6], self.points[3], self.points[2], self.points[3]])
+        self.assertEqual([s["plan"] for s in saved["stops"]], [s["plan"] for s in self.program["stops"]])
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+        self.control("resume")
+        self.idle("finished")
+        self.assertEqual(self.robot.goals, [7, 4, 3, 4])
+        self.assertEqual(self.robot.speech, [text for s in self.program["stops"] for text in
+                         [s["plan"]["travelText"], *[p["text"] for p in s["plan"]["parts"]]]])
+
     def test_restart_never_auto_drives(self):
         self.robot.walk=1000
         self.control("resume")
