@@ -31,6 +31,7 @@ class Robot:
         # Other maps saved on the robot, by id. They can be read while the robot works elsewhere.
         self.maps = {}
         self.goals, self.speech, self.canceled, self.stopped = [], [], [], []
+        self.resources, self.motions = {}, []
         self.target = 1
         self.task_id = 0
         self.state = IDLE
@@ -66,7 +67,10 @@ class Robot:
         if endpoint == TOPOLOGY:
             return {"points": self.points if wanted == self.map_id else self.maps[wanted]["points"]}
         if endpoint == "resource.get_resource_list":
-            return {"resources":[]}
+            return {"resources": self.resources.get(params.get("resource_type"), [])}
+        if endpoint == "mc.send_motion_command":
+            self.motions.append(params.get("motion_id"))
+            return {"state": ACCEPTED}
         if endpoint == GOAL:
             self.task_id += 1
             self.target = params["target_id"]

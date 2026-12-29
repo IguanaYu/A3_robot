@@ -56,7 +56,7 @@ def unique(items, key):
 class Catalog(BaseModel):
     revision: str = ""
     mode: Literal["off", "manual", "delay"] = "off"
-    delay_ms: int = Field(default=1200, strict=True, ge=100, le=30000)
+    delay_ms: int = Field(default=500, strict=True, ge=100, le=30000)
     screens: list[Screen] = Field(default_factory=list)
 
     @model_validator(mode="after")

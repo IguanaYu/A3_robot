@@ -8,14 +8,23 @@ import time
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 import app
 from guide import GuideRun
+from localization import Transform
+from navigation import NavigationError
 from tour import ProgramStore, TourController
 from virtual_robot import DEVICE, Robot, sandbox
+
+MOTION_RESOURCE = dict(
+    resource_path="/motion/wave", resource_type="RESOURCE_TYPE_MOTION", resource_uuid="m1",
+    resource_name="挥手", resource_id=1, duration=1.0,
+    motion_extra_info={"display_name": {"zh_CN": "挥手"}},
+)
 
 
 def make_program(points):
@@ -534,6 +543,85 @@ class TourTests(unittest.TestCase):
         receiver.recv(40)
         self.control("pause")
         self.idle("paused")
+        self.assertEqual(self.robot.speech, [])
+        self.assertEqual(self.tour.live.main.part, 0)
+
+    def save_motion_program(self):
+        self.robot.resources["RESOURCE_TYPE_MOTION"] = [dict(MOTION_RESOURCE)]
+        program = copy.deepcopy(self.program)
+        program["stops"] = program["stops"][:1]
+        program["stops"][0]["plan"]["travelText"] = ""
+        program["stops"][0]["plan"]["parts"][0]["motion"] = "m1"
+        saved = self.save(program)
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+
+    def test_arrival_screen_sent_before_settle_and_speech_not_blocked(self):
+        receiver, _, _ = self.screen_setup("delay")
+        release = Event()
+        count = [0]
+
+        def blocked_pose(robot):
+            release.wait(2)
+            count[0] += 1
+            return Transform((1.0, 2.0, 0.0), (0.0, 0.0, 0.0, 1.0), float(count[0]))
+
+        with patch("guide.read_torso_pose", blocked_pose):
+            self.control("resume")
+            self.assertEqual(struct.unpack_from("<I", receiver.recv(40), 16)[0], 5)
+            self.until(lambda: self.robot.speech == ["迎宾点开场", "迎宾点详细讲解"])
+            self.assertFalse(release.is_set())
+            self.assertEqual(self.robot.goals, [1])
+            release.set()
+            self.idle("finished")
+
+    def test_arrival_motion_waits_for_settle(self):
+        self.save_motion_program()
+        self.robot.hold.add("迎宾点开场")
+        release = Event()
+        count = [0]
+
+        def blocked_pose(robot):
+            release.wait(2)
+            count[0] += 1
+            return Transform((1.0, 2.0, 0.0), (0.0, 0.0, 0.0, 1.0), float(count[0]))
+
+        with patch("guide.read_torso_pose", blocked_pose):
+            self.control("resume")
+            self.until(lambda: "迎宾点开场" in self.robot.speech)
+            self.assertEqual(self.robot.motions, [])
+            release.set()
+            self.until(lambda: self.robot.motions)
+            self.assertEqual(self.robot.motions, ["/motion/wave"])
+            self.control("pause")
+            self.idle("paused")
+
+    def test_settle_timeout_skips_motion_and_keeps_speech(self):
+        self.save_motion_program()
+        self.robot.hold.add("迎宾点开场")
+        count = [0]
+
+        def moving_pose(robot):
+            count[0] += 1
+            return Transform((float(count[0]), 0.0, 0.0), (0.0, 0.0, 0.0, 1.0), float(count[0]))
+
+        with patch("guide.read_torso_pose", moving_pose), patch("guide.SETTLE_TIMEOUT", 0.05):
+            self.control("resume")
+            self.until(lambda: "迎宾点开场" in self.robot.speech)
+            self.until(lambda: self.tour.run and "未确认停稳" in (self.tour.run.status.get("motion") or ""))
+            self.assertEqual(self.robot.motions, [])
+            self.robot.hold.clear()
+            self.idle("finished")
+        self.assertEqual(self.robot.speech, ["迎宾点开场", "迎宾点详细讲解"])
+        self.assertEqual(self.robot.motions, [])
+
+    def test_station_check_failure_stops_before_speech_after_screen_sent(self):
+        receiver, _, _ = self.screen_setup("delay")
+        error = NavigationError("机器人仍在导航或状态未知，已停止讲解。")
+        with patch.object(GuideRun, "check_station", side_effect=error):
+            self.control("resume")
+            self.idle("error")
+        self.assertIn("机器人仍在导航", self.tour.live.message)
+        self.assertEqual(len(receiver.recv(40)), 20)
         self.assertEqual(self.robot.speech, [])
         self.assertEqual(self.tour.live.main.part, 0)
 

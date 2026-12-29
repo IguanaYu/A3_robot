@@ -21,7 +21,11 @@ logger = logging.getLogger("uvicorn.error")
 TTS_STARTED = {"TTSStatusType_Begin", "TTSStatusType_Playing"}
 TTS_FINISHED = {"TTSStatusType_End", "TTSStatusType_NOTInQue"}
 TTS_QUEUED = "TTSStatusType_InQue"
-SETTLE_TIMEOUT = 12.0
+SETTLE_TIMEOUT = 3.0
+SETTLE_GAP = 0.2
+SETTLE_POLL = 0.25
+SETTLE_DISTANCE = 0.10
+SETTLE_ALIGNMENT = 0.995
 WAIT_PATTERN = re.compile(r"【\s*(?:等待|停顿)\s*(\d+(?:\.\d+)?)\s*秒\s*】")
 WAIT_LOOKS_LIKE = re.compile(r"【[^】]*(?:等待|停顿)[^】]*】")
 MAX_WAIT_SECONDS = 60.0
@@ -211,6 +215,21 @@ class Stopped(Exception):
     pass
 
 
+class SettleCancelled(Exception):
+    pass
+
+
+class ArrivalSettle:
+    """Result holder for the background arrival settle check."""
+
+    def __init__(self):
+        self.done = Event()
+        self.pose = None
+        self.last_pose = None
+        self.error = None
+        self.stopped = False
+
+
 class GuideRun:
     """One immutable plan per mission. Only the worker issues playback commands."""
 
@@ -239,6 +258,8 @@ class GuideRun:
         self.trace = None
         self.motion_active = False
         self.face_until = 0
+        self._arrival_settle = None
+        self._last_motion_sent = False
         self.status = dict(id=uuid.uuid4().hex, task_id=task_id, name=point.name, active=True,
                            phase="starting", message="准备讲解…", voice="", motion="", face="")
         self.thread = Thread(target=self.execute, name="a3u-guide", daemon=True)
@@ -261,55 +282,151 @@ class GuideRun:
                 if self.task_id:
                     self.follow_navigation()
                     self.check()
-                # Detect stability on arrival, for motion previews, and after a motion.
+                # Arrival starts display, station check and settle detection together.
+                arrival = self.task_id is not None
                 settle = self.task_id is not None
                 end = self.first_part + 1 if self.only_part else self.end_part or len(self.plan.parts)
                 for index in range(self.first_part, end):
                     part = self.plan.parts[index]
                     if self.checkpoint and self.checkpoint(index) is False:
                         continue
-                    if settle or (not self.task_id and part.motion):
-                        self.wait_until_still()
-                    self.play_segment(part, index)
-                    settle = bool(part.motion)
+                    if arrival:
+                        arrival = False
+                        self.prepare_arrival(part)
+                        self.play_part(part, index)
+                    else:
+                        if settle or (not self.task_id and part.motion):
+                            self.wait_until_still()
+                        self.play_segment(part, index)
+                    settle = self._last_motion_sent
                 # A tour may set off again immediately, including after a motion-only stop.
                 if self.checkpoint and settle:
                     self.wait_until_still()
+                self.finish_arrival_settle()
                 self.check()
                 self.update(phase="done", message="本次讲解流程已结束。")
             except Stopped:
+                self.cancel_arrival_settle()
                 self.abort("已停止后续讲解。", "stopped")
             except (MapError, NavigationError) as exc:
+                self.cancel_arrival_settle()
                 self.abort(str(exc), "error")
             except Exception:
                 logger.exception("点位讲解异常")
+                self.cancel_arrival_settle()
                 self.abort("讲解异常，请核对机器人状态。", "error")
             finally:
+                self.cancel_arrival_settle()
                 self.update(active=False)
 
-    def wait_until_still(self):
-        self.update(phase="settling", message="正在检测停稳，随后自动播放…")
+    def prepare_arrival(self, part):
+        """Start settle in the background, switch the screen immediately and check the station meanwhile."""
+        self.start_arrival_settle()
+        gate = self.begin_display(part.display)
+        self.check_station()
+        # A manual gate can wait a long time, so check the station again after confirmation.
+        self.finish_display(gate, check_station=bool(gate and gate["manual"]))
+        self.check()
+
+    def start_arrival_settle(self):
+        task = ArrivalSettle()
+        cancel = Event()
+
+        def worker():
+            try:
+                with self.navigation._client(self.address) as client:
+                    robot = AimDKMap(client)
+                    task.pose = self.sample_still(robot, cancel=cancel, on_pose=lambda pose: setattr(task, "last_pose", pose))
+            except Stopped:
+                task.stopped = True
+            except SettleCancelled:
+                pass
+            except (MapError, NavigationError) as exc:
+                task.error = str(exc)
+            except Exception:
+                logger.exception("到站停稳检测异常")
+                task.error = "到站停稳检测异常，请核对现场定位。"
+            finally:
+                task.done.set()
+
+        thread = Thread(target=worker, name="a3u-arrival-settle", daemon=True)
+        thread.start()
+        self._arrival_settle = (task, cancel, thread)
+
+    def _collect_settle(self):
+        task, cancel, thread = self._arrival_settle
+        while not task.done.is_set():
+            self.wait(0.05)
+        thread.join()
+        self._arrival_settle = None
+        if task.pose is not None:
+            self.station_pose = task.pose
+        elif task.last_pose is not None and self.station_pose is None:
+            self.station_pose = task.last_pose
+        return task
+
+    def finish_arrival_settle(self):
+        if not self._arrival_settle:
+            return
+        task = self._collect_settle()
+        if task.stopped:
+            raise Stopped
+        if task.error:
+            logger.warning("到站停稳未确认：%s", task.error)
+
+    def arrival_settled(self):
+        """Wait for the arrival settle result before a body motion. False means skip the motion."""
+        if not self._arrival_settle:
+            return True
+        task = self._collect_settle()
+        if task.stopped:
+            raise Stopped
+        if task.error:
+            logger.warning("到站停稳未确认，跳过动作：%s", task.error)
+            return False
+        return task.pose is not None
+
+    def cancel_arrival_settle(self):
+        if not self._arrival_settle:
+            return
+        task, cancel, thread = self._arrival_settle
+        cancel.set()
+        thread.join()
+        self._arrival_settle = None
+        if self.station_pose is None:
+            self.station_pose = task.pose or task.last_pose
+
+    def sample_still(self, robot, *, cancel=None, on_pose=None):
         deadline = time.monotonic() + SETTLE_TIMEOUT
         previous = None
         while time.monotonic() < deadline:
-            self.check_station()
+            if cancel is not None and cancel.is_set():
+                raise SettleCancelled
+            self.check()
             try:
-                pose = read_torso_pose(self.robot)
+                pose = read_torso_pose(robot)
             except MapError:
                 previous = None
             else:
                 self.check()
-                if previous is not None and pose.stamp - previous.stamp >= 0.6:
+                if cancel is not None and cancel.is_set():
+                    raise SettleCancelled
+                if on_pose:
+                    on_pose(pose)
+                if previous is not None and pose.stamp - previous.stamp >= SETTLE_GAP:
                     distance = math.dist(previous.position[:2], pose.position[:2])
                     alignment = abs(sum(a*b for a, b in zip(previous.rotation, pose.rotation)))
-                    if distance <= 0.05 and alignment >= 0.998:
-                        self.station_pose = pose
-                        return
+                    if distance <= SETTLE_DISTANCE and alignment >= SETTLE_ALIGNMENT:
+                        return pose
                     previous = pose
                 elif previous is None:
                     previous = pose
-            self.wait(0.7)
+            self.wait(SETTLE_POLL)
         raise NavigationError("定位未能确认机身停稳，已中止自动讲解。请核对现场定位。")
+
+    def wait_until_still(self):
+        self.update(phase="settling", message="正在检测停稳，随后自动播放…")
+        self.station_pose = self.sample_still(self.robot)
 
     def say(self, text):
         self.check()
@@ -458,16 +575,17 @@ class GuideRun:
             raise NavigationError("导航任务已变更或取消，已停止自动讲解。")
         self.check()
 
-    def sync_display(self, target):
+    def begin_display(self, target):
         if not target or not self.screens:
             self.last_display = None
             self.update(display=None)
-            return
+            return None
         if target == self.last_display:
             self.update(display={**self.status["display"], "state": "同页沿用"})
-            return
+            return None
         self.check()
         label = self.screens.send(target)
+        sent_at = time.monotonic()
         manual = self.screens.mode == "manual"
         self.display_confirmed.clear()
         info = dict(label=label, token=uuid.uuid4().hex, waiting=manual,
@@ -475,17 +593,30 @@ class GuideRun:
         self.update(phase="display", display=info, message=info["state"], voice="", motion="", face="")
         if self.on_display:
             self.on_display(target, info["state"])
+        return dict(target=target, info=info, manual=manual, sent_at=sent_at)
+
+    def finish_display(self, gate, *, check_station=True):
+        if not gate:
+            return
+        manual, target, info = gate["manual"], gate["target"], gate["info"]
         if manual:
             while not self.display_confirmed.is_set():
                 self.wait(0.1)
         else:
-            self.wait(self.screens.delay_ms / 1000)
-        self.check_station()
+            remaining = self.screens.delay_ms / 1000 - (time.monotonic() - gate["sent_at"])
+            if remaining > 0:
+                self.wait(remaining)
+        if check_station:
+            self.check_station()
+        self.check()
         self.update(display={**info, "waiting": False,
                              "state": "已人工核对" if manual else "已发送，画面未核实"})
         self.last_display = target
         if self.on_display:
             self.on_display(target, self.status["display"]["state"])
+
+    def sync_display(self, target):
+        self.finish_display(self.begin_display(target))
 
     def wait_started(self, part, index):
         while self.trace:
@@ -516,12 +647,16 @@ class GuideRun:
         if part.motion or part.face:
             self.check_station()
         if part.motion:
-            item = self.assets[part.motion]
-            self.update(motion=f"「{item['name']}」下发结果待确认")
-            send_motion(self.robot, item)
-            self.motion_active = True
-            motion_until = time.monotonic() + item["duration"] / 1000
-            self.update(motion=f"「{item['name']}」已受理")
+            if not self.arrival_settled():
+                self.update(motion="未确认停稳，动作已跳过")
+            else:
+                item = self.assets[part.motion]
+                self.update(motion=f"「{item['name']}」下发结果待确认")
+                send_motion(self.robot, item)
+                self.motion_active = True
+                self._last_motion_sent = True
+                motion_until = time.monotonic() + item["duration"] / 1000
+                self.update(motion=f"「{item['name']}」已受理")
         if part.face:
             self.check()
             item = self.assets[part.face]
@@ -537,10 +672,18 @@ class GuideRun:
         self.wait(seconds)
         self.update(voice="停顿结束")
 
-    def play_segment(self, part, index):
+    def begin_segment(self, part):
         self.check_station()
         self.sync_display(part.display)
         self.check()
+
+    def play_segment(self, part, index):
+        self.begin_segment(part)
+        self.play_part(part, index)
+
+    def play_part(self, part, index):
+        self.check()
+        self._last_motion_sent = False
         label = f"第 {index + 1} / {len(self.plan.parts)} 段"
         self.update(phase="playing", message=label, voice="", motion="", face="")
         chunks = speech_chunks(part.text) if part.text else []
