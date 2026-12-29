@@ -33,7 +33,11 @@ class TourTests(unittest.TestCase):
         self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.tour = sandbox(stack,self.robot,self.root)
         wait = GuideRun.wait
-        stack.enter_context(patch.object(GuideRun,"wait",lambda run,*args:wait(run,0.006)))
+        self.waits = []
+        def fast_wait(run, seconds=0.32):
+            self.waits.append(seconds)
+            wait(run, 0.006)
+        stack.enter_context(patch.object(GuideRun,"wait",fast_wait))
         self.client = stack.enter_context(TestClient(app.app))
         self.points = self.post("map")["points"]
         self.program = self.save(make_program(self.points))
@@ -252,6 +256,87 @@ class TourTests(unittest.TestCase):
         self.assertEqual(self.robot.goals, [7, 4, 3, 4])
         self.assertEqual(self.robot.speech, [text for s in self.program["stops"] for text in
                          [s["plan"]["travelText"], *[p["text"] for p in s["plan"]["parts"]]]])
+
+    def test_wait_marker_splits_speech_and_pauses(self):
+        program = copy.deepcopy(self.program)
+        program["stops"][0]["plan"]["parts"][0]["text"] = "第一句。【等待3秒】第二句。"
+        saved = self.save(program)
+        self.assertEqual(saved["stops"][0]["plan"]["parts"][0]["text"],
+                         "第一句。【等待3秒】第二句。")
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+        self.control("resume")
+        self.idle("finished")
+        self.assertEqual(self.robot.speech[:3], ["前往迎宾点", "第一句。", "第二句。"])
+        self.assertNotIn("第一句。【等待3秒】第二句。", self.robot.speech)
+        self.assertIn(3.0, self.waits)
+
+    def test_bad_wait_markers_rejected_on_save(self):
+        program = copy.deepcopy(self.program)
+        program["stops"][0]["plan"]["parts"][0]["text"] = "请稍等【等待三秒】。"
+        self.post("tour/save", 409, program=program)
+        program["stops"][0]["plan"]["parts"][0]["text"] = "请稍等【等待61秒】。"
+        self.post("tour/save", 409, program=program)
+
+    def test_travel_parts_play_in_order_with_pauses(self):
+        program = copy.deepcopy(self.program)
+        program["stops"][0]["plan"]["travelText"] = ""
+        program["stops"][0]["plan"]["travelParts"] = [
+            {"text": "途中第一段。【等待0.05秒】"},
+            {"text": "途中第二段。"},
+        ]
+        saved = self.save(program)
+        self.assertEqual([line["text"] for line in saved["stops"][0]["plan"]["travelParts"]],
+                         ["途中第一段。【等待0.05秒】", "途中第二段。"])
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+        self.robot.walk = 1000
+        self.control("resume")
+        self.until(lambda: self.tour.live.main.travel_done)
+        self.assertEqual(self.robot.speech, [
+            "途中第一段。", "途中第二段。"])
+        self.robot.walk = 1
+        self.idle("finished")
+        self.assertEqual(self.robot.speech[:4], [
+            "途中第一段。", "途中第二段。",
+            "迎宾点开场", "迎宾点详细讲解"])
+
+    def test_travel_arrival_drops_remaining_lines(self):
+        program = copy.deepcopy(self.program)
+        program["stops"][0]["plan"]["travelText"] = ""
+        program["stops"][0]["plan"]["travelParts"] = [{"text": "途中第一段。"}, {"text": "途中第二段。"}]
+        saved = self.save(program)
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+        self.robot.hold.add("途中第一段。")
+        self.robot.walk = 1000
+        self.control("resume")
+        self.until(lambda: "途中第一段。" in self.robot.speech)
+        self.robot.walk = 1
+        self.robot.hold.clear()
+        self.idle("finished")
+        self.assertIn("途中第一段。", self.robot.speech)
+        self.assertNotIn("途中第二段。", self.robot.speech)
+        self.assertIn("迎宾点开场", self.robot.speech)
+
+    def test_paused_travel_parts_restart_from_first_line(self):
+        program = copy.deepcopy(self.program)
+        program["stops"][0]["plan"]["travelText"] = ""
+        program["stops"][0]["plan"]["travelParts"] = [{"text": "途中第一段。"}, {"text": "途中第二段。"}]
+        saved = self.save(program)
+        self.control("load", program_id=saved["id"], revision=saved["revision"])
+        self.robot.hold.add("途中第一段。")
+        self.robot.walk = 1000
+        self.control("resume")
+        self.until(lambda: "途中第一段。" in self.robot.speech)
+        self.control("pause")
+        self.idle("paused")
+        self.assertFalse(self.tour.live.main.travel_done)
+        self.robot.hold.clear()
+        self.robot.walk = 1000
+        self.control("resume")
+        self.until(lambda: self.tour.live.main.travel_done)
+        self.assertEqual(self.robot.speech.count("途中第一段。"), 2)
+        self.assertEqual(self.robot.speech.count("途中第二段。"), 1)
+        self.robot.walk = 1
+        self.idle("finished")
 
     def test_restart_never_auto_drives(self):
         self.robot.walk=1000

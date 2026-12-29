@@ -53,8 +53,9 @@ function programChanged() {
 
 function makeStop(source) {
   const stop = structuredClone(source);
+  preparePlan(stop.plan);
   if (!stop.plan.parts.length) stop.plan.parts.push(emptyPart());
-  return {...stop, index:0, feedback:"", dirty:false};
+  return {...stop, index:0, travelIndex:0, feedback:"", dirty:false};
 }
 
 function copyDefault(point) {

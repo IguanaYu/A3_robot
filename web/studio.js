@@ -6,6 +6,11 @@ window.studio = (() => {
   const monitor = '<svg class="studio-monitor" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>';
   const groupKey = p => p.display ? JSON.stringify([p.display.screen,p.display.page,p.display.target]) : "";
   const asset = (s,k,v) => !v ? "" : library[k].find(a=>a.key===v)?.name || s.labels?.[v] || "资源待核对";
+  const planTravel = plan => {
+    const lines=(plan.travelParts||[]).map(line=>(line.text||"").trim());
+    if(lines.length)return lines;
+    return (plan.travelText||"").trim()?[plan.travelText.trim()]:[];
+  };
   function focus(live) {
     const cursor=liveCursor(live);
     const picked=touring.pick;
@@ -14,17 +19,22 @@ window.studio = (() => {
     const saved=snapshot.guides[point.id];
     const station=live.program.stops[i] || (cursor.extra?.point.id===point.id ? cursor.extra :
       saved && samePoint(point,saved.point)?saved:null);
-    const part=picked ? picked.part : cursor.part ?? 0;
+    const part=picked ? picked.part : cursor.part;
     return {i,point,station,part};
   }
 
   function lines(station,selected,live=null,i=-1) {
-    const {parts,travelText}=station.plan;
+    const {parts}=station.plan;
     const cursor=live?liveCursor(live):null;
     const here=cursor && cursor.index===i && liveStop(live).point.id===station.point.id
       && !atEnd(live) && live.phase!=="waiting" && live.phase!=="ready";
     const skipped=live?.skipped_parts?.[i]||[];
-    const travel=live&&!travelText?"":`<button class="script-line travel-line" data-script="travel" aria-pressed="${selected===null}"><b>途中</b><span>${safe(travelText||"未设置引导语")}</span></button>`;
+    const texts=planTravel(station.plan);
+    const travel=live&&!texts.length?"":texts.map((text,n)=>{
+      const pressed=selected===`travel:${n}`||(selected===null&&n===0);
+      const label=texts.length>1?`途中${n+1}`:"途中";
+      return `<button class="script-line travel-line" data-script="travel:${n}" aria-pressed="${pressed}"><b>${label}</b><span>${safe(text||"未设置引导语")}</span></button>`;
+    }).join("");
     const groups=[];
     for(let n=0;n<parts.length;n++) {
       const p=parts[n], key=groupKey(p);
@@ -64,15 +74,22 @@ window.studio = (() => {
         (touring.order?"按顺序点选地图上的站点，再应用新站序。":"请在地图上选点，加入节目后即可编排讲稿和画面。")+'</p>');
       return;
     }
+    const selected=travelMode?`travel:${station.travelIndex||0}`:station.index;
     renderLines("script-panel",`<h2>本站讲稿 <span class="count">${station.plan.parts.length} 段</span></h2>
-      <button class="link" data-script="add">＋ 新增一段</button>`,station,travelMode?null:station.index,String(touring.index));
+      <button class="link" data-script="add">＋ 新增一段</button>`,station,selected,String(touring.index));
   }
   $("script-panel").onclick=e=>{
     const value=e.target.closest("[data-script]")?.dataset.script;
     if(value===undefined || !editingStop())return;
     if(value==="add")return $("part-tabs").lastElementChild.click();
-    travelMode=value==="travel";
-    if(!travelMode)editingStop().index=Number(value);
+    if(value.startsWith("travel")){
+      travelMode=true;
+      const n=Number(value.split(":")[1]||0);
+      editingStop().travelIndex=Number.isFinite(n)?n:0;
+    }else{
+      travelMode=false;
+      editingStop().index=Number(value);
+    }
     showEditor();
     if(matchMedia("(max-width:920px)").matches)$("point-panel").scrollIntoView({block:"nearest"});
   };
@@ -80,7 +97,7 @@ window.studio = (() => {
     const value=e.target.closest("[data-script]")?.dataset.script;
     if(value===undefined || touring.busy)return;
     const {i,point}=focus(touring.live);
-    touring.pick={i,point,part:value==="travel"?null:Number(value)};
+    touring.pick={i,point,part:value.startsWith("travel")?null:Number(value)};
     renderTour();
     if(matchMedia("(max-width:920px)").matches)$("play-screen").scrollIntoView({block:"nearest"});
   };
@@ -116,7 +133,8 @@ window.studio = (() => {
     else tourText("tour-side",`<div class="studio-header">${header}</div><p class="studio-empty">该点位暂无讲稿。可在「地图与操控」中保存默认讲解。</p>`);
     const skipped=live.skipped_parts?.[i]?.includes(part);
     const labels=item?[asset(station,"motion",item.motion),asset(station,"face",item.face)].filter(Boolean):[];
-    const text=item?.text||station?.plan.travelText||"";
+    const travelText=station?planTravel(station.plan).join("\n"):"";
+    const text=item?.text||travelText||"";
     const title=item?"第 "+(part+1)+" 段":valid?"途中引导语":"段落控制";
     const ref=item?.display;
     const commands=!valid?"":item?

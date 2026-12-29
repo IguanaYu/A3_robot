@@ -2,10 +2,31 @@
 
 const drafts = new Map();
 const emptyPart = () => ({ text: "", motion: "", face: "" });
+const emptyTravel = () => ({ text: "" });
+const WAIT_MARK = /【\s*(?:等待|停顿)\s*(\d+(?:\.\d+)?)\s*秒\s*】/g;
 const readableSeconds = ms => `${Math.round(ms / 100) / 10} 秒`;
-const speechDuration = text => Math.ceil(Array.from(text.replace(/\s/g, "")).length * 250);
+const speechDuration = text => {
+  let pause = 0;
+  const spoken = text.replace(WAIT_MARK, (_, seconds) => { pause += Number(seconds) * 1000; return ""; });
+  return Math.ceil(Array.from(spoken.replace(/\s/g, "")).length * 250) + pause;
+};
 const filled = part => part.text.trim() || part.motion || part.face;
-const hasGuide = plan => plan.travelText.trim() || plan.parts.some(filled);
+const travelLines = plan => {
+  const lines = (plan.travelParts || []).map(line => (line.text || "").trim()).filter(Boolean);
+  if (lines.length) return lines;
+  return (plan.travelText || "").trim() ? [plan.travelText.trim()] : [];
+};
+const hasGuide = plan => travelLines(plan).length > 0 || plan.parts.some(filled);
+// Older saves only carry travelText; editing normalises to the multi-line travelParts list.
+function preparePlan(plan) {
+  if (!Array.isArray(plan.travelParts)) plan.travelParts = [];
+  const hasLines = plan.travelParts.some(line => (line.text || "").trim());
+  if (!hasLines && (plan.travelText || "").trim())
+    plan.travelParts = [{ text: plan.travelText.trim() }];
+  plan.travelText = "";
+  if (!plan.travelParts.length) plan.travelParts.push(emptyTravel());
+  return plan;
+}
 let guideTask = null;
 let guideBusy = false;
 let travelMode = false;
@@ -38,9 +59,9 @@ function openGuides() {
     for (const point of snapshot.points) {
       if (!navigableTypes.has(point.type)) continue;
       const record = snapshot.guides[point.id];
-      const plan = record ? structuredClone(record.plan) : {travelText: "", parts: []};
+      const plan = preparePlan(record ? structuredClone(record.plan) : {travelText: "", parts: []});
       if (!plan.parts.length) plan.parts.push(emptyPart());
-      drafts.set(point.id, {plan, index: 0, dirty: false, feedback: ""});
+      drafts.set(point.id, {plan, index: 0, travelIndex: 0, dirty: false, feedback: ""});
     }
     loadAssets();
     const first = snapshot.points.find(p => p.type === "NaviPointType_NAVI_POINT") ||
@@ -110,33 +131,56 @@ function showEditor() {
   }
   const {plan, index} = draft;
   const part = plan.parts[index];
+  const travel = plan.travelParts || [];
+  const travelIndex = Math.max(0, Math.min(draft.travelIndex || 0, travel.length - 1));
+  draft.travelIndex = travelIndex;
   $("travel-tab").setAttribute("aria-pressed", String(travelMode));
   $("arrival-tab").setAttribute("aria-pressed", String(!travelMode));
   $("arrival-fields").hidden = travelMode;
-  $("part-tabs").hidden = travelMode;
-  $("speech-label").textContent = travelMode ? `前往${selection.name}途中` :
-    touring.page==="compose" ? `第 ${index+1} 段 · 讲解词` : "语音播报";
-  $("speech").value = travelMode ? plan.travelText : part.text;
+  $("part-tabs").hidden = false;
+  $("speech-label").textContent = travelMode
+    ? `前往${selection.name}途中${travel.length > 1 ? ` · 第 ${travelIndex+1} 段` : ""}`
+    : touring.page==="compose" ? `第 ${index+1} 段 · 讲解词` : "语音播报";
+  $("speech").value = travelMode ? (travel[travelIndex]?.text || "") : part.text;
   $("try-part").textContent = travelMode ? "原地试播途中语音" : "原地试播本段";
   $("try-station").hidden = travelMode || plan.parts.length < 2;
   $("part-tabs").replaceChildren();
-  for (let j = 0; j < plan.parts.length; j++) {
-    const button = document.createElement("button");
-    button.className = "button";
-    button.textContent = `第 ${j + 1} 段`;
-    button.setAttribute("aria-pressed", String(j === index));
-    button.onclick = () => { draft.index = j; showEditor(); };
-    $("part-tabs").append(button);
+  if (travelMode) {
+    for (let j = 0; j < travel.length; j++) {
+      const button = document.createElement("button");
+      button.className = "button";
+      button.textContent = `第 ${j + 1} 段`;
+      button.setAttribute("aria-pressed", String(j === travelIndex));
+      button.onclick = () => { draft.travelIndex = j; showEditor(); };
+      $("part-tabs").append(button);
+    }
+  } else {
+    for (let j = 0; j < plan.parts.length; j++) {
+      const button = document.createElement("button");
+      button.className = "button";
+      button.textContent = `第 ${j + 1} 段`;
+      button.setAttribute("aria-pressed", String(j === index));
+      button.onclick = () => { draft.index = j; showEditor(); };
+      $("part-tabs").append(button);
+    }
   }
   const add = document.createElement("button");
   add.className = "link";
   add.textContent = "＋ 加一段";
   add.onclick = () => {
-    const fresh = emptyPart();
     const compose=touring.page==="compose";
-    if (compose && !travelMode && plan.parts[index]?.display)
+    if (travelMode) {
+      draft.travelIndex = compose ? travelIndex+1 : travel.length;
+      plan.travelParts.splice(draft.travelIndex,0,emptyTravel());
+      changed();
+      showEditor();
+      $("speech").focus();
+      return;
+    }
+    const fresh = emptyPart();
+    if (compose && plan.parts[index]?.display)
       fresh.display = structuredClone(plan.parts[index].display);
-    draft.index = compose && !travelMode ? index+1 : plan.parts.length;
+    draft.index = compose ? index+1 : plan.parts.length;
     plan.parts.splice(draft.index,0,fresh);
     travelMode=false;
     changed();
@@ -144,9 +188,11 @@ function showEditor() {
     $("speech").focus();
   };
   $("part-tabs").append(add);
-  $("earlier").disabled = !index;
-  $("later").disabled = index === plan.parts.length - 1;
-  $("remove-part").textContent = plan.parts.length === 1 ? "清空本段" : "删除本段";
+  const activeIndex = travelMode ? travelIndex : index;
+  const activeLength = travelMode ? travel.length : plan.parts.length;
+  $("earlier").disabled = !activeIndex;
+  $("later").disabled = activeIndex === activeLength - 1;
+  $("remove-part").textContent = activeLength === 1 ? "清空本段" : "删除本段";
   renderSelect("motion", part.motion, "不做动作");
   renderSelect("face", part.face, "沿用默认表情");
   window.hallUI?.editor(part);
@@ -198,10 +244,19 @@ function changed() {
 
 function movePart(delta) {
   const draft = currentDraft();
-  const {plan, index} = draft;
-  const next = index + delta;
-  [plan.parts[next], plan.parts[index]] = [plan.parts[index], plan.parts[next]];
-  draft.index = next;
+  if (travelMode) {
+    const lines = draft.plan.travelParts;
+    const current = draft.travelIndex;
+    const next = current + delta;
+    if (next < 0 || next >= lines.length) return;
+    [lines[next], lines[current]] = [lines[current], lines[next]];
+    draft.travelIndex = next;
+  } else {
+    const {plan, index} = draft;
+    const next = index + delta;
+    [plan.parts[next], plan.parts[index]] = [plan.parts[index], plan.parts[next]];
+    draft.index = next;
+  }
   changed();
   showEditor();
 }
@@ -210,18 +265,42 @@ $("earlier").onclick = () => movePart(-1);
 $("later").onclick = () => movePart(1);
 $("remove-part").onclick = () => {
   const draft = currentDraft();
-  const parts = draft.plan.parts;
-  parts.splice(draft.index, 1);
-  if (!parts.length) parts.push(emptyPart());
-  draft.index = Math.min(draft.index, parts.length - 1);
+  const list = travelMode ? draft.plan.travelParts : draft.plan.parts;
+  const current = travelMode ? draft.travelIndex : draft.index;
+  list.splice(current, 1);
+  if (!list.length) list.push(travelMode ? emptyTravel() : emptyPart());
+  const next = Math.min(current, list.length - 1);
+  if (travelMode) draft.travelIndex = next; else draft.index = next;
   changed();
   showEditor();
 };
 $("speech").oninput = event => {
-  const {plan,index} = currentDraft();
-  if (travelMode) plan.travelText = event.target.value;
-  else plan.parts[index].text = event.target.value;
+  const draft = currentDraft();
+  const {plan,index} = draft;
+  if (travelMode) {
+    const at = Math.max(0, Math.min(draft.travelIndex || 0, plan.travelParts.length - 1));
+    draft.travelIndex = at;
+    plan.travelParts[at].text = event.target.value;
+  } else plan.parts[index].text = event.target.value;
   changed();
+};
+$("insert-pause").onclick = () => {
+  if (!currentDraft()) return;
+  const entered = prompt("停顿几秒？（大于 0，不超过 60）", "3");
+  if (entered === null) return;
+  const seconds = entered.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(seconds) || Number(seconds) <= 0 || Number(seconds) > 60) {
+    alert("请输入大于 0 且不超过 60 的秒数，例如 3 或 1.5。");
+    return;
+  }
+  const mark = `【等待${seconds}秒】`;
+  const box = $("speech");
+  const start = box.selectionStart ?? box.value.length;
+  const end = box.selectionEnd ?? start;
+  box.value = box.value.slice(0, start) + mark + box.value.slice(end);
+  box.focus();
+  box.setSelectionRange(start + mark.length, start + mark.length);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
 };
 for (const kind of ["motion","face"]) {
   $(kind).onchange = event => {
@@ -242,8 +321,11 @@ function renderGuideControls() {
   const draft = currentDraft();
   if (draft) {
     const part = draft.plan.parts[draft.index];
+    const travel = draft.plan.travelParts || [];
+    const travelIndex = Math.max(0, Math.min(draft.travelIndex || 0, travel.length - 1));
+    const travelLine = travel[travelIndex]?.text || "";
     const locked = blocked || away || active || navigationTask?.active || touring.live?.active;
-    $("try-part").disabled = locked || !(travelMode ? draft.plan.travelText.trim() : filled(part));
+    $("try-part").disabled = locked || !(travelMode ? travelLine.trim() : filled(part));
     $("try-station").disabled = locked || !draft.plan.parts.some(filled);
     $("save-guide").disabled = blocked;
     $("try-part").title = $("try-station").title = away ? "机器人当前不在这张地图上，定位后才能试播。" : "";
@@ -294,9 +376,10 @@ async function saveGuide() {
     snapshot.guides[point.id] = result;
     if (JSON.stringify(payload.plan) === JSON.stringify(draft.plan)) {
       draft.dirty = false;
-      draft.plan = structuredClone(result.plan);
+      draft.plan = preparePlan(structuredClone(result.plan));
       if (!draft.plan.parts.length) draft.plan.parts.push(emptyPart());
       draft.index = Math.min(draft.index, draft.plan.parts.length - 1);
+      draft.travelIndex = Math.min(draft.travelIndex || 0, draft.plan.travelParts.length - 1);
     }
   } catch (error) {
     draft.feedback = error.message;
@@ -312,8 +395,16 @@ $("save-guide").onclick = saveGuide;
 
 function tryPlayback(all) {
   if (!isCurrentMap() || guideBusy) return;
-  const {plan,index} = currentDraft();
-  const parts = travelMode ? [{text: plan.travelText}] : all ? plan.parts.filter(filled) : [plan.parts[index]];
+  const draft = currentDraft();
+  const {plan,index} = draft;
+  let parts;
+  if (travelMode) {
+    const travel = plan.travelParts || [];
+    const travelIndex = Math.max(0, Math.min(draft.travelIndex || 0, travel.length - 1));
+    parts = [{text: travel[travelIndex]?.text || ""}];
+  } else {
+    parts = all ? plan.parts.filter(filled) : [plan.parts[index]];
+  }
   guideCommand("preview", {...pointRequest(), plan: {parts}});
 }
 

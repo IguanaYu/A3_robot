@@ -3,6 +3,7 @@
 import json
 import logging
 import math
+import re
 import time
 import uuid
 from pathlib import Path
@@ -21,6 +22,32 @@ TTS_STARTED = {"TTSStatusType_Begin", "TTSStatusType_Playing"}
 TTS_FINISHED = {"TTSStatusType_End", "TTSStatusType_NOTInQue"}
 TTS_QUEUED = "TTSStatusType_InQue"
 SETTLE_TIMEOUT = 12.0
+WAIT_PATTERN = re.compile(r"【\s*(?:等待|停顿)\s*(\d+(?:\.\d+)?)\s*秒\s*】")
+WAIT_LOOKS_LIKE = re.compile(r"【[^】]*(?:等待|停顿)[^】]*】")
+MAX_WAIT_SECONDS = 60.0
+
+
+def speech_chunks(text):
+    """Split a narration at 【等待N秒】 marks into (spoken_text, pause_seconds_after)."""
+    chunks = []
+    position = 0
+    for match in WAIT_PATTERN.finditer(text):
+        chunks.append((text[position:match.start()].strip(), float(match.group(1))))
+        position = match.end()
+    tail = text[position:].strip()
+    if tail or not chunks:
+        chunks.append((tail, 0.0))
+    return chunks
+
+
+def check_waits(text):
+    for match in WAIT_PATTERN.finditer(text):
+        wait = float(match.group(1))
+        if wait <= 0 or wait > MAX_WAIT_SECONDS:
+            raise NavigationError(f"停顿时间需大于 0 且不超过 {int(MAX_WAIT_SECONDS)} 秒。")
+    bad = WAIT_LOOKS_LIKE.search(WAIT_PATTERN.sub("", text))
+    if bad:
+        raise NavigationError(f"停顿写法有误：{bad.group(0)}，请写成【等待3秒】。")
 
 
 class Cue(BaseModel):
@@ -38,14 +65,35 @@ class Segment(BaseModel):
     cues: list[Cue] = Field(default_factory=list)
 
 
+class TravelLine(BaseModel):
+    text: str = ""
+
+
 class Plan(BaseModel):
     travelText: str = ""
+    travelParts: list[TravelLine] = Field(default_factory=list)
     parts: list[Segment] = Field(default_factory=list)
+
+    def travel_lines(self):
+        lines = [line.text.strip() for line in self.travelParts if line.text.strip()]
+        if lines:
+            return lines
+        text = self.travelText.strip()
+        return [text] if text else []
 
     def clean(self):
         self.travelText = self.travelText.strip()
+        if self.travelText:
+            check_waits(self.travelText)
+        for line in self.travelParts:
+            line.text = line.text.strip()
+            if line.text:
+                check_waits(line.text)
+        self.travelParts = [line for line in self.travelParts if line.text]
         for part in self.parts:
             part.text = part.text.strip()
+            if part.text:
+                check_waits(part.text)
             if part.display and not (part.text or part.motion or part.face):
                 raise NavigationError("已关联屏幕的空段落需要补充讲稿、动作或表情，或解除关联。")
         self.parts = [part for part in self.parts if part.text or part.motion or part.face]
@@ -327,7 +375,14 @@ class GuideRun:
         self.update(phase="error" if self.cleanup_error else phase, message=reason + self.cleanup_error)
 
     def follow_navigation(self):
-        attempted = False
+        chunks = [chunk for line in self.plan.travel_lines() for chunk in speech_chunks(line)]
+        chunks = [(text, pause) for text, pause in chunks if text or pause]
+        spoken_total = sum(1 for text, _ in chunks if text)
+        spoken_done = 0
+        position = 0
+        resume_at = 0.0
+        pending_pause = 0.0
+        finished = not chunks
         self.update(phase="travel", message="等待导航开始…")
         while True:
             self.check()
@@ -340,17 +395,36 @@ class GuideRun:
             if self.robot.current_id() != self.map_id:
                 raise NavigationError("工作地图已变更，讲解停止。")
             self.check()
+            now = time.monotonic()
             if state == "running":
-                self.update(message="途中语音结束，继续导航。" if attempted and not self.trace else "前往目的地途中")
-                if self.plan.travelText and not attempted:
-                    attempted = True
-                    self.say(self.plan.travelText)
+                if not finished and not self.trace and now >= resume_at:
+                    while position < len(chunks) and not chunks[position][0]:
+                        resume_at = max(now, resume_at) + chunks[position][1]
+                        position += 1
+                    now = time.monotonic()
+                    if position < len(chunks) and now >= resume_at:
+                        text, pause = chunks[position]
+                        position += 1
+                        pending_pause = pause
+                        spoken_done += 1
+                        self.update(message=f"途中语音 {spoken_done} / {spoken_total}")
+                        self.say(text)
+                    elif position >= len(chunks):
+                        finished = True
+                        if self.checkpoint:
+                            self.checkpoint(None)
+                if not self.trace and not finished:
+                    self.update(message="前往目的地途中")
+                elif finished and not self.trace:
+                    self.update(message="途中语音结束，继续导航。")
             elif state == "paused":
                 self.update(message="导航暂停，等待恢复…")
                 if self.trace:
                     self.stop_voice()
-                    if self.checkpoint:
-                        attempted = False
+                if not finished and (position or pending_pause or resume_at > now):
+                    position = 0
+                    pending_pause = 0.0
+                    resume_at = 0.0
             if self.trace:
                 voice = self.voice_status()
                 if state == "arrived" and voice == TTS_QUEUED:
@@ -359,8 +433,14 @@ class GuideRun:
                     self.update(message="已到达，等待途中语音播完…")
                 elif state == "running" and not self.trace:
                     self.update(message="途中语音结束，继续导航。")
-                if self.checkpoint and not self.trace and voice in TTS_FINISHED:
-                    self.checkpoint(None)
+                if not self.trace and voice in TTS_FINISHED:
+                    if pending_pause > 0:
+                        resume_at = time.monotonic() + pending_pause
+                    pending_pause = 0.0
+                    if position >= len(chunks) and not finished:
+                        finished = True
+                        if self.checkpoint:
+                            self.checkpoint(None)
             if state == "arrived" and not self.trace:
                 return
             self.wait(0.4)
@@ -407,28 +487,32 @@ class GuideRun:
         if self.on_display:
             self.on_display(target, self.status["display"]["state"])
 
-    def play_segment(self, part, index):
-        self.check_station()
-        self.sync_display(part.display)
-        self.check()
-        label = f"第 {index + 1} / {len(self.plan.parts)} 段"
-        self.update(phase="playing", message=label, voice="", motion="", face="")
-        if part.text:
-            self.say(part.text)
-            while self.trace:
-                self.check()
-                state = self.voice_status()
-                if self.on_spoken and state in TTS_STARTED | {"TTSStatusType_End"}:
-                    self.on_spoken(index)
-                if state in TTS_STARTED:
-                    break
-                if not self.trace and (part.motion or part.face):
-                    raise MapError("未捕获开口状态，本段动作和表情已跳过，请核对。")
-                if self.trace:
-                    self.wait(0.15)
+    def wait_started(self, part, index):
+        while self.trace:
+            self.check()
+            state = self.voice_status()
+            if self.on_spoken and state in TTS_STARTED | {"TTSStatusType_End"}:
+                self.on_spoken(index)
+            if state in TTS_STARTED:
+                return
+            if not self.trace and (part.motion or part.face):
+                raise MapError("未捕获开口状态，本段动作和表情已跳过，请核对。")
+            if self.trace:
+                self.wait(0.15)
 
+    def wait_voice_finished(self):
+        next_check = time.monotonic() + 1
+        while self.trace:
+            self.wait()
+            if self.trace:
+                self.voice_status()
+            if time.monotonic() >= next_check:
+                self.check_station()
+                next_check = time.monotonic() + 1
+
+    def start_actions(self, part):
         motion_until = 0
-        self.face_until = 0
+        face_until = 0
         if part.motion or part.face:
             self.check_station()
         if part.motion:
@@ -442,13 +526,42 @@ class GuideRun:
             self.check()
             item = self.assets[part.face]
             send_face(self.robot, item)
-            self.face_until = time.monotonic() + item["duration"] / 1000
+            self.face_until = face_until = time.monotonic() + item["duration"] / 1000
             self.update(face=f"「{item['name']}」已发布")
+        return motion_until, face_until
+
+    def wait_pause(self, seconds):
+        if seconds <= 0:
+            return
+        self.update(voice=f"停顿 {seconds:g} 秒")
+        self.wait(seconds)
+        self.update(voice="停顿结束")
+
+    def play_segment(self, part, index):
+        self.check_station()
+        self.sync_display(part.display)
+        self.check()
+        label = f"第 {index + 1} / {len(self.plan.parts)} 段"
+        self.update(phase="playing", message=label, voice="", motion="", face="")
+        chunks = speech_chunks(part.text) if part.text else []
+        speech_started = False
+        motion_until = 0
+        face_until = 0
+        for text, pause in chunks:
+            if text:
+                self.say(text)
+                if not speech_started:
+                    self.wait_started(part, index)
+                    speech_started = True
+                    motion_until, face_until = self.start_actions(part)
+                self.wait_voice_finished()
+            if pause:
+                self.wait_pause(pause)
+        if not speech_started:
+            motion_until, face_until = self.start_actions(part)
         next_check = time.monotonic() + 1
-        while self.trace or time.monotonic() < max(motion_until, self.face_until):
+        while time.monotonic() < max(motion_until, face_until):
             self.wait()
-            if self.trace:
-                self.voice_status()
             if time.monotonic() >= next_check:
                 self.check_station()
                 next_check = time.monotonic() + 1

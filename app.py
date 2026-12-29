@@ -280,7 +280,7 @@ def preview_guide(device: GuideRequest):
         ensure_available()
         active_map = map_id(device.map_id)
         plan = device.plan.clean()
-        if not plan.parts or plan.travelText:
+        if not plan.parts or plan.travel_lines():
             raise NavigationError("请先选择要原地试播的内容。")
         with device.client() as client:
             robot = AimDKMap(client)
@@ -665,7 +665,7 @@ def control_tour(command: TourCommand):
                         Point(**record["point"]) != point):
                     raise NavigationError("请先保存该点的默认讲解，或重新读图核对。")
                 extra = Station(**record)
-                if not (extra.plan.travelText or extra.plan.parts):
+                if not (extra.plan.travel_lines() or extra.plan.parts):
                     raise NavigationError("这个点位尚未配置默认讲解。")
             tour.control(action, command.index, extra, command.part)
         if tour.active:

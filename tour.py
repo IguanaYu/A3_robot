@@ -393,6 +393,7 @@ class TourController:
         plan = s.station.plan.model_copy(deep=True)
         if s.cursor.travel_done:
             plan.travelText = ""
+            plan.travelParts = []
         with nav._client(s.address) as client:
             robot = AimDKMap(client)
             point.check(robot, s.map_id)

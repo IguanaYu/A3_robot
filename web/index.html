@@ -9,12 +9,12 @@
   <link rel="stylesheet" href="/web/guide.css?v=5">
   <link rel="stylesheet" href="/web/tour.css?v=6">
   <script src="/web/map.js?v=13" defer></script>
-  <script src="/web/guide.js?v=8" defer></script>
-  <script src="/web/tour.js?v=11" defer></script>
+  <script src="/web/guide.js?v=9" defer></script>
+  <script src="/web/tour.js?v=12" defer></script>
   <link rel="stylesheet" href="/web/screens.css?v=3">
   <link rel="stylesheet" href="/web/studio.css?v=4">
   <script src="/web/screens.js?v=6" defer></script>
-  <script src="/web/studio.js?v=5" defer></script>
+  <script src="/web/studio.js?v=6" defer></script>
   <link rel="stylesheet" href="/web/dialogue.css?v=5">
   <script src="/web/dialogue.js?v=5" defer></script>
 </head>
@@ -206,6 +206,10 @@
             <div id="part-tabs" class="toolbar-actions"></div>
             <label class="field-title speech" for="speech"><span id="speech-label">语音播报</span><small id="estimate"></small></label>
             <textarea id="speech" rows="4" placeholder="输入讲解词，留空跳过语音"></textarea>
+            <div class="guide-row">
+              <span class="hint">停顿写 <code>【等待3秒】</code></span>
+              <button class="link" id="insert-pause" type="button">＋ 插入停顿</button>
+            </div>
             <div id="arrival-fields">
               <div class="media-fields">
                 <label><span class="field-title motion">动作</span><select id="motion"></select></label>
@@ -221,10 +225,10 @@
                 <div id="display-caption" hidden></div>
                 <img id="display-photo" alt="导入的页面参考图，非实时" hidden>
               </div>
-              <div class="guide-row">
-                <div><button class="link" id="earlier">前移</button><button class="link" id="later">后移</button></div>
-                <button class="link danger" id="remove-part">删除本段</button>
-              </div>
+            </div>
+            <div class="guide-row">
+              <div><button class="link" id="earlier">前移</button><button class="link" id="later">后移</button></div>
+              <button class="link danger" id="remove-part">删除本段</button>
             </div>
             <p id="draft-state" class="hint warn" role="status" hidden></p>
           </section>
