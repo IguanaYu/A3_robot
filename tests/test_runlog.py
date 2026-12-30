@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import app
 import runlog
-from guide import GuideRun
+from guide import GuideRun, Stopped
 from virtual_robot import DEVICE, Robot, sandbox
 
 
@@ -291,9 +291,36 @@ class BreakdownTests(unittest.TestCase):
         runlog.event("tour", runlog.EV_START, resumed=True)
         self.station(2, journey=True)
         second = runlog.transitions(self.rows())[1]
+        self.assertEqual((second["from"], second["to"]), ("继续播放", "第 2 站 · P2"))
         steps = {s["key"]: s["ms"] for s in second["steps"]}
         self.assertEqual((steps["tail"], steps["settle"], steps["checkpoint"]), (0.0, 0.0, 0.0))
         self.assertEqual((steps["precheck"], steps["send"], second["total_ms"]), (300.0, 300.0, 2400.0))
+
+    def test_an_operator_stop_ends_a_step_without_failing_it(self):
+        with self.assertRaises(Stopped):
+            with runlog.span("nav", runlog.TRAVEL):
+                raise Stopped()
+        end = self.rows()[-1]
+        self.assertEqual((end["ok"], end["err"], end["stopped"]), (None, None, True))
+        self.assertEqual(runlog._sessions(self.rows())[0]["errors"], 0)
+
+    def test_an_interrupted_station_shows_its_own_steps(self):
+        runlog.session("s1", "tour", runlog.EV_LOAD, program="接待")
+        runlog.event("tour", runlog.EV_START)
+        self.station(1, journey=True)
+        # Station 2 stops on the way: no speech, so its window ends with the station itself.
+        with self.assertRaises(Stopped), runlog.span("station", runlog.STATION, index=2, point="P2") as log:
+            log["journey"] = True
+            with runlog.span("nav", runlog.PRECHECK):
+                pass
+            with runlog.span("nav", runlog.TRAVEL):
+                raise Stopped()
+        second = runlog.transitions(self.rows())[1]
+        steps = {s["key"]: s["ms"] for s in second["steps"]}
+        self.assertEqual((steps["precheck"], steps["travel"]), (100.0, 100.0))
+        self.assertEqual(steps["other"], 0.0)
+        self.assertEqual(second["interrupted"], [])
+        self.assertEqual(sum(s["ms"] for s in second["steps"]), second["total_ms"])
 
     def test_stops_inside_a_window_are_flagged(self):
         runlog.session("s1", "tour", runlog.EV_LOAD, program="接待")
@@ -430,6 +457,9 @@ class RecordedTourTests(unittest.TestCase):
         self.assertEqual(commands, [("resume", "网页"), ("pause", "网页")])
         self.assertEqual(runlog.transitions(events)[0]["interrupted"], [runlog.ABORT])
         self.assertEqual(runlog.transitions(events)[0]["to"], f"第 1 站 · {self.points[0]['name']}")
+        # The paused trip ended on purpose: it must not be flagged as a failed step.
+        travel = next(s for s in runlog.transitions(events)[0]["steps"] if s["key"] == "travel")
+        self.assertIsNone(travel["ok"])
 
     def test_unknown_files_are_rejected(self):
         self.assertEqual(self.client.get("/api/runlog/events", params={"file": "../tour-programs.json"}).status_code, 404)

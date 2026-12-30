@@ -28,6 +28,8 @@ PART, SPEECH_REQUEST, WAIT_START, SPEAKING, PAUSE, TAIL, ACTIONS = "段落讲解
 STATION_CHECK, CHECKPOINT, CANCEL_TRIP, SETTLE_MOTION, ABORT = "站位核对", "写断点", "取消本行程", "停止后停稳", "停止清理"
 DISPLAY, DISPLAY_WAIT, DIALOGUE, DEEPSEEK, KNOWLEDGE = "切屏", "等切页", "语音对话", "DeepSeek", "知识库检索"
 INTERRUPTS = (CANCEL_TRIP, SETTLE_MOTION, ABORT)
+# Exceptions the player uses to unwind a station on purpose. They end a step, they do not fail it.
+CONTROL_FLOW = {"Stopped", "SettleCancelled"}
 
 TRANSITION_COLUMNS = [
     ("tail", "末段收尾", (TAIL, PAUSE)),
@@ -207,9 +209,12 @@ class RunLog:
             if span in stack:
                 stack.remove(span)
             now = time.monotonic()
+            stopped = exc_type is not None and exc_type.__name__ in CONTROL_FLOW
             self._line({"ev": "end", "id": span.id, "cat": span.cat, "name": span.name,
                         "dur_ms": round((now - span.start) * 1000, 1),
-                        "ok": exc_type is None, "err": _short(exc or exc_type.__name__) if exc_type else None,
+                        "ok": None if stopped else exc_type is None,
+                        "err": None if stopped else (_short(exc or exc_type.__name__) if exc_type else None),
+                        "stopped": True if stopped else None,
                         "http": span.summary(), "data": _plain(span.data)}, now)
         except Exception:
             self._warn("记录步骤结束失败")
@@ -433,9 +438,9 @@ def _inside(spans, start, end):
 def _breakdown(spans, start, end, columns, thread=None):
     inside = _inside(spans, start, end)
     # Work on other threads (the background settle check) overlaps the station's own steps, so it is
-    # reported next to the row instead of being added to it.
+    # reported next to the row instead of being added to it. The station itself is only a container.
     parallel = [span for span in inside if thread and span["th"] != thread]
-    serial = [span for span in inside if not thread or span["th"] == thread]
+    serial = [span for span in inside if (not thread or span["th"] == thread) and span["name"] != STATION]
     # Only steps at the top of the window are summed. A step nested inside another one is already part
     # of its parent's duration, for example a checkpoint written during the trip.
     ids = {span["id"] for span in serial}
@@ -444,8 +449,10 @@ def _breakdown(spans, start, end, columns, thread=None):
     for key, label, names in columns:
         mine = [span for span in top if span["name"] in names]
         used.update(span["id"] for span in mine)
+        # A step stopped on purpose has ok=None; it neither passes nor fails the step.
+        checked = [s["ok"] for s in mine if s["ok"] is not None]
         steps.append({"key": key, "name": label, "ms": round(sum(s["dur_ms"] for s in mine), 1), "n": len(mine),
-                      "ok": all(s["ok"] for s in mine) if mine else None,
+                      "ok": all(checked) if checked else None,
                       "err": next((s["err"] for s in mine if s["err"]), None),
                       "http": [{"step": key, "name": h["name"], "ms": h["dur_ms"], "ok": h["ok"], "err": h.get("err")}
                                for s in mine for h in s["http"]]})
@@ -489,8 +496,8 @@ def transitions(rows):
         wait = next((s for s in inner if s["name"] == WAIT_START), None)
         end = wait["e"] if wait else next((s["e"] for s in inner if s["name"] in (ACTIONS, PART)), station["e"])
         if start is not None:
-            results.append({"from": _label(previous) if previous else "开始播放", "to": _label(station),
-                            "at": station["t"], "journey": bool(station["data"].get("journey")),
+            results.append({"from": "继续播放" if resumed else (_label(previous) if previous else "开始播放"),
+                            "to": _label(station), "at": station["t"], "journey": bool(station["data"].get("journey")),
                             **_breakdown(spans, start, end, TRANSITION_COLUMNS, station["th"])})
         spoken = [s for s in inner if s["name"] == SPEAKING]
         parts = [s for s in inner if s["name"] == PART]
