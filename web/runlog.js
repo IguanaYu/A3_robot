@@ -90,11 +90,14 @@ async function loadFiles() {
   $("log-slow-ms").textContent = Math.round(view.slowMs);
   if (!view.files.length) return select("", null);
   const newest = view.files[0];
+  // Prefer the latest file that actually has a played session, so a freshly restarted service
+  // does not hide the last demo behind an empty file.
+  const latest = view.files.find(file => file.sessions.some(s => s.runs)) || newest;
   const file = current();
-  if (!file) return select(newest.name, null, true);
+  if (!file) return select(latest.name, null, true);
   if (view.following) {
     // Follow a restarted service, and a program loaded after the one being watched has ended.
-    if (view.name !== newest.name) return select(newest.name, null, true);
+    if (view.name !== latest.name) return select(latest.name, null, true);
     const mine = file.sessions.find(s => s.id === view.session);
     const next = [...file.sessions].reverse().find(s => s.runs && s.id !== mine?.id);
     if (next && (!mine || !mine.runs || mine.ended_at)) return select(view.name, next.id, true);
@@ -436,7 +439,7 @@ function bind() {
 
 async function tick() {
   clearTimeout(view.timer);
-  if ($("log-auto").checked && view.name && view.following && !view.busy) {
+  if ($("log-auto").checked && view.name && !view.busy) {
     view.busy = true;
     try {
       await loadFiles();
