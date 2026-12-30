@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 
 import httpx
 
+import runlog
+
 
 CURRENT_MAP = "mm.get_current_working_map"
 WHOLE_MAP = "mm.get_2d_whole_map"
@@ -210,8 +212,12 @@ class AimDKMap:
         return reply.get("data") if isinstance(reply.get("data"), dict) else reply
 
     def _request(self, method, path, *, allow_probe_timeout=False, **options):
+        # Every device request leaves through here, so the run log times them all in one place.
+        body = options.get("json")
+        label = f"{path} {body['id']}" if path == "/api/call" and isinstance(body, dict) and body.get("id") else path
         try:
-            response = self.client.request(method, path, **options)
+            with runlog.http(label):
+                response = self.client.request(method, path, **options)
         except httpx.TimeoutException as exc:
             raise MapError("RobotDevHelper 响应超时，请确认机器人在线。") from exc
         except (httpx.RequestError, httpx.InvalidURL) as exc:

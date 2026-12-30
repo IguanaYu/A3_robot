@@ -179,7 +179,8 @@ def main(*, root=None, port=8013):
     root.mkdir(exist_ok=True)
     robot = DemoRobot()
     with ExitStack() as stack:
-        sandbox(stack, robot, root)
+        # The simulation records its own run log under .offline, apart from the workbench's.
+        sandbox(stack, robot, root, log=True)
         stack.enter_context(patch.object(AimDKMap, "check_connection", lambda self: None))
         stack.enter_context(patch.object(AimDKMap, "publish_face", lambda *args: {"published": 1}))
         stack.enter_context(patch.object(Catalog, "send", simulate_switch))

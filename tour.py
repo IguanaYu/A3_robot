@@ -17,6 +17,7 @@ from localization import read_torso_pose
 from navigation import NavigationError
 from screens import ScreenStore
 from tour_dialogue import TourDialogue
+import runlog
 
 log = logging.getLogger("uvicorn.error")
 
@@ -295,7 +296,8 @@ class TourController:
     def _commit(self, state, *, bump=True):
         if bump:
             state.version = uid()
-        write_json(self.path, state.model_dump())
+        with runlog.span("tour", runlog.CHECKPOINT):
+            write_json(self.path, state.model_dump())
         self.live = state
 
     def status(self):
@@ -316,6 +318,9 @@ class TourController:
         self._commit(Session(address=address, map_id=map_id, program=program))
         self.anchor = None
         self.dialogue.reset()
+        # Each loaded program is one log session, so a demo can be reviewed on its own.
+        runlog.session(uid(), "tour", runlog.EV_LOAD, program=program.name, map_id=map_id, address=address,
+                       stations=len(program.stops))
 
     def control(self, action, index=None, extra=None, part=None, *, spoken=False, require_anchor=False):
         if not self.live:
@@ -325,6 +330,10 @@ class TourController:
         if not self.active and action == "pause":
             return
         proposed = self.live.transition(action, index, extra, part)
+        runlog.event("tour", "控制指令", data={"action": action, "index": None if index is None else index + 1,
+                                                "part": None if part is None else part + 1,
+                                                "source": "语音" if spoken else "网页", "phase": proposed.phase,
+                                                "queued": self.active})
         if not spoken:
             self.dialogue.invalidate()
             if action not in {"skip_part", "restore_part"}:
@@ -348,6 +357,8 @@ class TourController:
             self.require_anchor = require_anchor
             self.interrupt = Event()
             self.active = True
+            runlog.event("tour", runlog.EV_START, data={"program": self.live.program.name, "action": action,
+                                                        "point": self.live.station.point.name})
             self.thread = Thread(target=self._worker, name="a3u-tour", daemon=True)
             self.thread.start()
 
@@ -388,6 +399,11 @@ class TourController:
                 abs(sum(a*b for a, b in zip(now.rotation, pose.rotation))) >= 0.995)
 
     def _play_station(self):
+        s = self.live
+        with runlog.span("station", runlog.STATION, index=s.cursor.index + 1, point=s.station.point.name) as log:
+            self._play_station_inner(log)
+
+    def _play_station_inner(self, log):
         s, nav = self.live, self.navigation
         point = s.station.point
         plan = s.station.plan.model_copy(deep=True)
@@ -396,9 +412,11 @@ class TourController:
             plan.travelParts = []
         with nav._client(s.address) as client:
             robot = AimDKMap(client)
-            point.check(robot, s.map_id)
-            assets = resolve(robot, plan)
-            at_station = s.cursor.part is not None and self._still_here(robot, point)
+            with runlog.span("nav", runlog.PRECHECK, point=point.name):
+                point.check(robot, s.map_id)
+                assets = resolve(robot, plan)
+                at_station = s.cursor.part is not None and self._still_here(robot, point)
+        log["journey"] = not at_station
         if self.interrupt.is_set():
             raise Stopped
         # A voice request to speak in place must never become a new trip when
@@ -438,6 +456,10 @@ class TourController:
             raise NavigationError("本站未确认完成，进度已保留。")
 
     def _cancel_own_trip(self):
+        with runlog.span("nav", runlog.CANCEL_TRIP):
+            self._cancel_own_trip_inner()
+
+    def _cancel_own_trip_inner(self):
         nav = self.navigation
         task = nav.task
         if not task or not task["active"]:
@@ -455,13 +477,14 @@ class TourController:
             raise NavigationError("导航停止未确认，未切换目标。请核对机器人状态。")
 
     def _settle_motion(self):
-        run = self.run
-        if run and run.motion_active:
-            # A reset acknowledgement alone is insufficient to move on.
-            run.stop = Event()
-            with self.navigation._client(run.address) as client:
-                run.robot = AimDKMap(client)
-                run.wait_until_still()
+        with runlog.span("settle", runlog.SETTLE_MOTION):
+            run = self.run
+            if run and run.motion_active:
+                # A reset acknowledgement alone is insufficient to move on.
+                run.stop = Event()
+                with self.navigation._client(run.address) as client:
+                    run.robot = AimDKMap(client)
+                    run.wait_until_still(runlog.SETTLE_MOTION)
 
     def _worker(self):
         while True:
@@ -472,8 +495,10 @@ class TourController:
                 pass
             except (NavigationError, MapError) as exc:
                 error = str(exc)
-            except Exception:
+                runlog.event("tour", "本站未完成", level="error", data={"error": str(exc)})
+            except Exception as exc:
                 log.exception("导览执行异常")
+                runlog.event("tour", "导览异常", level="error", data={"error": str(exc) or type(exc).__name__})
                 error = "导览异常，进度已保留，请核对设备及本机文件。"
             if error or self.interrupt.is_set():
                 try:
@@ -481,9 +506,12 @@ class TourController:
                     self._settle_motion()
                 except (NavigationError, MapError) as exc:
                     error += str(exc)
-                except Exception:
+                except Exception as exc:
                     log.exception("导览停止异常")
+                    runlog.event("tour", "停止异常", level="error", data={"error": str(exc) or type(exc).__name__})
                     error += "停止结果未确认，请现场核对。"
+            # A command queued mid-station resumes playback as soon as it is committed.
+            resuming = self.pending is not None
             with self.lock:
                 try:
                     if error:
@@ -496,13 +524,20 @@ class TourController:
                         state = self.live.model_copy(deep=True)
                         state.complete()
                         self._commit(state)
-                except Exception:
+                except Exception as exc:
                     log.exception("导览断点保存失败")
+                    runlog.event("tour", "断点保存失败", level="error", data={"error": str(exc) or type(exc).__name__})
                     self.live.phase = "error"
                     self.live.version = uid()
                     self.live.message = "断点写入失败，已停止推进。请检查磁盘空间和权限。" + error
                 self.run = self.task_id = self.pending = None
                 self.interrupt = Event()
                 if self.live.phase != "playing":
+                    runlog.event("tour", runlog.EV_STOP, level="error" if self.live.phase == "error" else "info",
+                                 data={"phase": self.live.phase, "message": self.live.message})
                     self.active = False
                     return
+                if resuming:
+                    runlog.event("tour", runlog.EV_START, data={"resumed": True, "program": self.live.program.name,
+                                                                "point": self.live.station.point.name,
+                                                                "message": self.live.message})

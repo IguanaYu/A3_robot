@@ -7,6 +7,7 @@ from threading import Lock
 import httpx
 
 from aimdk_map import AimDKMap, MapError, map_id
+import runlog
 
 
 GOAL = "pnc.planning_navi_to_goal"
@@ -39,6 +40,9 @@ class Navigation:
         task = {**(self.task or {}), **updates}
         if task == self.task:
             return task
+        if task.get("state") != (self.task or {}).get("state"):
+            runlog.event("nav", "导航状态", data={"state": task.get("state"), "message": task.get("message"),
+                                                "remaining": task.get("remaining"), "source": task.get("source")})
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
         temp.replace(self.path)
@@ -46,6 +50,10 @@ class Navigation:
         return task
 
     def start(self, address, expected_map, point_id, point_name, *, source="web", before_send=None):
+        with runlog.span("nav", runlog.NAV_START, point=point_name, source=source):
+            return self._start(address, expected_map, point_id, point_name, source=source, before_send=before_send)
+
+    def _start(self, address, expected_map, point_id, point_name, *, source="web", before_send=None):
         with self.lock, self._client(address) as client:
             if self.task and self.task["active"]:
                 raise NavigationError("已有导航任务，请先确认任务结果或取消。")

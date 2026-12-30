@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import re
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -16,6 +17,7 @@ from aimdk_map import AimDKMap, MapError
 from localization import read_torso_pose
 from navigation import ACCEPTED, FAILED, POINT_TYPES, STATE, TERMINAL, NavigationError
 from screens import Binding
+import runlog
 
 logger = logging.getLogger("uvicorn.error")
 TTS_STARTED = {"TTSStatusType_Begin", "TTSStatusType_Playing"}
@@ -306,13 +308,16 @@ class GuideRun:
                 self.check()
                 self.update(phase="done", message="本次讲解流程已结束。")
             except Stopped:
+                runlog.event("guide", "本站中止", data={"reason": "已停止"})
                 self.cancel_arrival_settle()
                 self.abort("已停止后续讲解。", "stopped")
             except (MapError, NavigationError) as exc:
+                runlog.event("guide", "本站出错", level="error", data={"error": str(exc)})
                 self.cancel_arrival_settle()
                 self.abort(str(exc), "error")
-            except Exception:
+            except Exception as exc:
                 logger.exception("点位讲解异常")
+                runlog.event("guide", "本站异常", level="error", data={"error": str(exc) or type(exc).__name__})
                 self.cancel_arrival_settle()
                 self.abort("讲解异常，请核对机器人状态。", "error")
             finally:
@@ -321,12 +326,13 @@ class GuideRun:
 
     def prepare_arrival(self, part):
         """Start settle in the background, switch the screen immediately and check the station meanwhile."""
-        self.start_arrival_settle()
-        gate = self.begin_display(part.display)
-        self.check_station()
-        # A manual gate can wait a long time, so check the station again after confirmation.
-        self.finish_display(gate, check_station=bool(gate and gate["manual"]))
-        self.check()
+        with runlog.span("station", runlog.ARRIVAL, page=part.display.target if part.display else None):
+            self.start_arrival_settle()
+            gate = self.begin_display(part.display)
+            self.check_station()
+            # A manual gate can wait a long time, so check the station again after confirmation.
+            self.finish_display(gate, check_station=bool(gate and gate["manual"]))
+            self.check()
 
     def start_arrival_settle(self):
         task = ArrivalSettle()
@@ -336,7 +342,9 @@ class GuideRun:
             try:
                 with self.navigation._client(self.address) as client:
                     robot = AimDKMap(client)
-                    task.pose = self.sample_still(robot, cancel=cancel, on_pose=lambda pose: setattr(task, "last_pose", pose))
+                    with runlog.span("settle", runlog.ARRIVAL_SETTLE) as log:
+                        task.pose = self.sample_still(robot, cancel=cancel, on_pose=lambda pose: setattr(task, "last_pose", pose))
+                        log["still"] = True
             except Stopped:
                 task.stopped = True
             except SettleCancelled:
@@ -368,7 +376,8 @@ class GuideRun:
     def finish_arrival_settle(self):
         if not self._arrival_settle:
             return
-        task = self._collect_settle()
+        with runlog.span("settle", runlog.SETTLE_JOIN):
+            task = self._collect_settle()
         if task.stopped:
             raise Stopped
         if task.error:
@@ -424,17 +433,19 @@ class GuideRun:
             self.wait(SETTLE_POLL)
         raise NavigationError("定位未能确认机身停稳，已中止自动讲解。请核对现场定位。")
 
-    def wait_until_still(self):
+    def wait_until_still(self, label=runlog.DEPART_SETTLE):
         self.update(phase="settling", message="正在检测停稳，随后自动播放…")
-        self.station_pose = self.sample_still(self.robot)
+        with runlog.span("settle", label):
+            self.station_pose = self.sample_still(self.robot)
 
     def say(self, text):
         self.check()
         self.update(voice="正在请求播报")
-        reply = self.robot.call("agent.play_tts", {
-            "text": text, "priority_level": "INTERACTION_L6", "domain": "a3u_guide",
-            "trace_id": "a3u-" + uuid.uuid4().hex, "is_interrupted": False,
-        })
+        with runlog.span("tts", runlog.SPEECH_REQUEST, chars=len(text)):
+            reply = self.robot.call("agent.play_tts", {
+                "text": text, "priority_level": "INTERACTION_L6", "domain": "a3u_guide",
+                "trace_id": "a3u-" + uuid.uuid4().hex, "is_interrupted": False,
+            })
         if reply.get("is_sucess") is not True or not reply.get("trace_id"):
             raise MapError(reply.get("error_message") or "播报未获确认，请核对现场声音。")
         self.trace = reply["trace_id"]
@@ -473,6 +484,10 @@ class GuideRun:
         raise MapError("停播结果未确认。")
 
     def abort(self, reason, phase):
+        with runlog.span("tour", runlog.ABORT, reason=reason[:80], phase=phase):
+            self._abort(reason, phase)
+
+    def _abort(self, reason, phase):
         self.update(phase="stopping", message=reason + "正在核对停止结果…")
         if self.trace:
             try:
@@ -492,6 +507,20 @@ class GuideRun:
         self.update(phase="error" if self.cleanup_error else phase, message=reason + self.cleanup_error)
 
     def follow_navigation(self):
+        with runlog.span("nav", runlog.TRAVEL, point=self.point.name) as log:
+            self._follow_navigation(log)
+
+    @staticmethod
+    def _close(context, *exc_info):
+        # Ends a span that a poll loop closes by hand once it observes a state.
+        try:
+            if context is not None:
+                context.__exit__(*exc_info)
+        except Exception:
+            pass
+        return None
+
+    def _follow_navigation(self, log):
         chunks = [chunk for line in self.plan.travel_lines() for chunk in speech_chunks(line)]
         chunks = [(text, pause) for text, pause in chunks if text or pause]
         spoken_total = sum(1 for text, _ in chunks if text)
@@ -500,80 +529,96 @@ class GuideRun:
         resume_at = 0.0
         pending_pause = 0.0
         finished = not chunks
+        log["speech"] = spoken_total
         self.update(phase="travel", message="等待导航开始…")
-        while True:
-            self.check()
-            task = self.navigation.read()
-            if not task or task["id"] != self.task_id or task["cancel_requested"]:
-                raise NavigationError("导航已取消或任务已变更，本次讲解结束。")
-            state = task["state"]
-            if state not in {"submitted", "running", "paused", "arrived"}:
-                raise NavigationError("导航失败、中断或状态未知，本次讲解结束。")
-            if self.robot.current_id() != self.map_id:
-                raise NavigationError("工作地图已变更，讲解停止。")
-            self.check()
-            now = time.monotonic()
-            if state == "running":
-                if not finished and not self.trace and now >= resume_at:
-                    while position < len(chunks) and not chunks[position][0]:
-                        resume_at = max(now, resume_at) + chunks[position][1]
-                        position += 1
-                    now = time.monotonic()
-                    if position < len(chunks) and now >= resume_at:
-                        text, pause = chunks[position]
-                        position += 1
-                        pending_pause = pause
-                        spoken_done += 1
-                        self.update(message=f"途中语音 {spoken_done} / {spoken_total}")
-                        self.say(text)
-                    elif position >= len(chunks):
-                        finished = True
-                        if self.checkpoint:
-                            self.checkpoint(None)
-                if not self.trace and not finished:
-                    self.update(message="前往目的地途中")
-                elif finished and not self.trace:
-                    self.update(message="途中语音结束，继续导航。")
-            elif state == "paused":
-                self.update(message="导航暂停，等待恢复…")
+        confirm = runlog.open_span("nav", runlog.NAV_CONFIRM)
+        speech = None
+        try:
+            while True:
+                self.check()
+                task = self.navigation.read()
+                if not task or task["id"] != self.task_id or task["cancel_requested"]:
+                    raise NavigationError("导航已取消或任务已变更，本次讲解结束。")
+                state = task["state"]
+                if state not in {"submitted", "running", "paused", "arrived"}:
+                    raise NavigationError("导航失败、中断或状态未知，本次讲解结束。")
+                if self.robot.current_id() != self.map_id:
+                    raise NavigationError("工作地图已变更，讲解停止。")
+                self.check()
+                if state in {"running", "arrived"}:
+                    confirm = self._close(confirm)
+                now = time.monotonic()
+                if state == "running":
+                    if not finished and not self.trace and now >= resume_at:
+                        while position < len(chunks) and not chunks[position][0]:
+                            resume_at = max(now, resume_at) + chunks[position][1]
+                            position += 1
+                        now = time.monotonic()
+                        if position < len(chunks) and now >= resume_at:
+                            text, pause = chunks[position]
+                            position += 1
+                            pending_pause = pause
+                            spoken_done += 1
+                            self.update(message=f"途中语音 {spoken_done} / {spoken_total}")
+                            speech = runlog.open_span("tts", runlog.TRAVEL_SPEECH, n=spoken_done)
+                            self.say(text)
+                        elif position >= len(chunks):
+                            finished = True
+                            if self.checkpoint:
+                                self.checkpoint(None)
+                    if not self.trace and not finished:
+                        self.update(message="前往目的地途中")
+                    elif finished and not self.trace:
+                        self.update(message="途中语音结束，继续导航。")
+                elif state == "paused":
+                    self.update(message="导航暂停，等待恢复…")
+                    if self.trace:
+                        self.stop_voice()
+                    if not finished and (position or pending_pause or resume_at > now):
+                        position = 0
+                        pending_pause = 0.0
+                        resume_at = 0.0
                 if self.trace:
-                    self.stop_voice()
-                if not finished and (position or pending_pause or resume_at > now):
-                    position = 0
-                    pending_pause = 0.0
-                    resume_at = 0.0
-            if self.trace:
-                voice = self.voice_status()
-                if state == "arrived" and voice == TTS_QUEUED:
-                    self.stop_voice()
-                elif state == "arrived" and self.trace:
-                    self.update(message="已到达，等待途中语音播完…")
-                elif state == "running" and not self.trace:
-                    self.update(message="途中语音结束，继续导航。")
-                if not self.trace and voice in TTS_FINISHED:
-                    if pending_pause > 0:
-                        resume_at = time.monotonic() + pending_pause
-                    pending_pause = 0.0
-                    if position >= len(chunks) and not finished:
-                        finished = True
-                        if self.checkpoint:
-                            self.checkpoint(None)
-            if state == "arrived" and not self.trace:
-                return
-            self.wait(0.4)
+                    voice = self.voice_status()
+                    if state == "arrived" and voice == TTS_QUEUED:
+                        self.stop_voice()
+                    elif state == "arrived" and self.trace:
+                        self.update(message="已到达，等待途中语音播完…")
+                    elif state == "running" and not self.trace:
+                        self.update(message="途中语音结束，继续导航。")
+                    if not self.trace and voice in TTS_FINISHED:
+                        if pending_pause > 0:
+                            resume_at = time.monotonic() + pending_pause
+                        pending_pause = 0.0
+                        if position >= len(chunks) and not finished:
+                            finished = True
+                            if self.checkpoint:
+                                self.checkpoint(None)
+                if not self.trace:
+                    speech = self._close(speech)
+                if state == "arrived" and not self.trace:
+                    if task.get("remaining") is not None:
+                        log["remaining"] = task["remaining"]
+                    return
+                self.wait(0.4)
+        finally:
+            failed = sys.exc_info()
+            self._close(confirm, *failed)
+            self._close(speech, *failed)
 
     def check_station(self):
-        self.check()
-        self.point.check(self.robot, self.map_id)
-        state = self.robot.call(STATE, {"task_id": 0})
-        if state.get("state") not in TERMINAL:
-            raise NavigationError("机器人仍在导航或状态未知，已停止讲解。")
-        if self.task_id and (
-            state["state"] == FAILED or str(state.get("task_id", 0)) not in {"0", self.task_id}
-            or state.get("info") in {"task_canceled", "task_cancelled", "task_id_mismatch"}
-        ):
-            raise NavigationError("导航任务已变更或取消，已停止自动讲解。")
-        self.check()
+        with runlog.span("nav", runlog.STATION_CHECK):
+            self.check()
+            self.point.check(self.robot, self.map_id)
+            state = self.robot.call(STATE, {"task_id": 0})
+            if state.get("state") not in TERMINAL:
+                raise NavigationError("机器人仍在导航或状态未知，已停止讲解。")
+            if self.task_id and (
+                state["state"] == FAILED or str(state.get("task_id", 0)) not in {"0", self.task_id}
+                or state.get("info") in {"task_canceled", "task_cancelled", "task_id_mismatch"}
+            ):
+                raise NavigationError("导航任务已变更或取消，已停止自动讲解。")
+            self.check()
 
     def begin_display(self, target):
         if not target or not self.screens:
@@ -584,7 +629,9 @@ class GuideRun:
             self.update(display={**self.status["display"], "state": "同页沿用"})
             return None
         self.check()
-        label = self.screens.send(target)
+        with runlog.span("screen", runlog.DISPLAY, target=target.target) as log:
+            label = self.screens.send(target)
+            log["label"] = label
         sent_at = time.monotonic()
         manual = self.screens.mode == "manual"
         self.display_confirmed.clear()
@@ -599,13 +646,14 @@ class GuideRun:
         if not gate:
             return
         manual, target, info = gate["manual"], gate["target"], gate["info"]
-        if manual:
-            while not self.display_confirmed.is_set():
-                self.wait(0.1)
-        else:
-            remaining = self.screens.delay_ms / 1000 - (time.monotonic() - gate["sent_at"])
-            if remaining > 0:
-                self.wait(remaining)
+        with runlog.span("screen", runlog.DISPLAY_WAIT, mode="人工核对" if manual else f"延时 {self.screens.delay_ms} 毫秒"):
+            if manual:
+                while not self.display_confirmed.is_set():
+                    self.wait(0.1)
+            else:
+                remaining = self.screens.delay_ms / 1000 - (time.monotonic() - gate["sent_at"])
+                if remaining > 0:
+                    self.wait(remaining)
         if check_station:
             self.check_station()
         self.check()
@@ -619,29 +667,37 @@ class GuideRun:
         self.finish_display(self.begin_display(target))
 
     def wait_started(self, part, index):
-        while self.trace:
-            self.check()
-            state = self.voice_status()
-            if self.on_spoken and state in TTS_STARTED | {"TTSStatusType_End"}:
-                self.on_spoken(index)
-            if state in TTS_STARTED:
-                return
-            if not self.trace and (part.motion or part.face):
-                raise MapError("未捕获开口状态，本段动作和表情已跳过，请核对。")
-            if self.trace:
-                self.wait(0.15)
+        with runlog.span("tts", runlog.WAIT_START, part=index + 1):
+            while self.trace:
+                self.check()
+                state = self.voice_status()
+                if self.on_spoken and state in TTS_STARTED | {"TTSStatusType_End"}:
+                    self.on_spoken(index)
+                if state in TTS_STARTED:
+                    return
+                if not self.trace and (part.motion or part.face):
+                    raise MapError("未捕获开口状态，本段动作和表情已跳过，请核对。")
+                if self.trace:
+                    self.wait(0.15)
 
     def wait_voice_finished(self):
-        next_check = time.monotonic() + 1
-        while self.trace:
-            self.wait()
-            if self.trace:
-                self.voice_status()
-            if time.monotonic() >= next_check:
-                self.check_station()
-                next_check = time.monotonic() + 1
+        with runlog.span("tts", runlog.SPEAKING):
+            next_check = time.monotonic() + 1
+            while self.trace:
+                self.wait()
+                if self.trace:
+                    self.voice_status()
+                if time.monotonic() >= next_check:
+                    self.check_station()
+                    next_check = time.monotonic() + 1
 
     def start_actions(self, part):
+        with runlog.span("motion", runlog.ACTIONS,
+                         motion=self.assets[part.motion]["name"] if part.motion else None,
+                         face=self.assets[part.face]["name"] if part.face else None) as log:
+            return self._start_actions(part, log)
+
+    def _start_actions(self, part, log):
         motion_until = 0
         face_until = 0
         if part.motion or part.face:
@@ -649,7 +705,9 @@ class GuideRun:
         if part.motion:
             if not self.arrival_settled():
                 self.update(motion="未确认停稳，动作已跳过")
+                log["settled"] = False
             else:
+                log["settled"] = True
                 item = self.assets[part.motion]
                 self.update(motion=f"「{item['name']}」下发结果待确认")
                 send_motion(self.robot, item)
@@ -669,7 +727,8 @@ class GuideRun:
         if seconds <= 0:
             return
         self.update(voice=f"停顿 {seconds:g} 秒")
-        self.wait(seconds)
+        with runlog.span("tts", runlog.PAUSE, seconds=seconds):
+            self.wait(seconds)
         self.update(voice="停顿结束")
 
     def begin_segment(self, part):
@@ -682,6 +741,14 @@ class GuideRun:
         self.play_part(part, index)
 
     def play_part(self, part, index):
+        assets = self.assets
+        with runlog.span("tts", runlog.PART, index=index + 1, text=part.text[:40],
+                         motion=assets[part.motion]["name"] if part.motion else None,
+                         face=assets[part.face]["name"] if part.face else None,
+                         page=part.display.target if part.display else None):
+            self._play_part(part, index)
+
+    def _play_part(self, part, index):
         self.check()
         self._last_motion_sent = False
         label = f"第 {index + 1} / {len(self.plan.parts)} 段"
@@ -702,12 +769,14 @@ class GuideRun:
                 self.wait_pause(pause)
         if not speech_started:
             motion_until, face_until = self.start_actions(part)
-        next_check = time.monotonic() + 1
-        while time.monotonic() < max(motion_until, face_until):
-            self.wait()
-            if time.monotonic() >= next_check:
-                self.check_station()
+        if max(motion_until, face_until) > time.monotonic():
+            with runlog.span("motion", runlog.TAIL):
                 next_check = time.monotonic() + 1
+                while time.monotonic() < max(motion_until, face_until):
+                    self.wait()
+                    if time.monotonic() >= next_check:
+                        self.check_station()
+                        next_check = time.monotonic() + 1
         if part.face:
             self.update(face="表情标注时长已到")
         if part.motion:

@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from navigation import NavigationError
+import runlog
 
 
 class Binding(BaseModel):
@@ -95,7 +96,8 @@ class Catalog(BaseModel):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.settimeout(1)
-                sock.sendto(packet, (screen.ip, screen.port))
+                with runlog.http(f"UDP 切屏 {screen.name} · 第 {page.number} 页"):
+                    sock.sendto(packet, (screen.ip, screen.port))
         except OSError as exc:
             raise NavigationError(f"{screen.name} 切页发送失败，请检查连接并重试。") from exc
         return f"{screen.name} · {page.name} · 第 {page.number} 页"

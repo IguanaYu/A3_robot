@@ -11,6 +11,8 @@ from guide import GuideStore
 from localization import Transform
 from navigation import ACCEPTED, CANCEL, FAILED, GOAL, IDLE, RUNNING, STATE, SUCCESS, Navigation
 from tour import ProgramStore, TourController
+import runlog
+from runlog import RunLog
 
 
 DEVICE = {"address": "http://offline.invalid", "map_id": "22"}
@@ -107,7 +109,8 @@ class Robot:
         raise AssertionError(endpoint)
 
 
-def sandbox(stack, robot, directory):
+def sandbox(stack, robot, directory, *, log=False):
+    """Isolated storage for tests and the offline workbench. `log` records a run log into the sandbox."""
     root = Path(directory)
     navigation = Navigation(root / "navigation.json")
     controller = TourController(root / "progress.json", navigation, app.dispatch)
@@ -115,9 +118,18 @@ def sandbox(stack, robot, directory):
         def reject(request):
             raise AssertionError("unexpected external request")
         return httpx.Client(transport=httpx.MockTransport(reject))
+    # Server start-up must not open the workbench's own log inside a sandbox.
+    stack.enter_context(patch.object(runlog, "_suppressed", True))
+    stack.enter_context(patch.object(runlog, "_active", RunLog(root / "runlogs", "offline") if log else None))
     stack.enter_context(patch.multiple(app, navigation=navigation, tour=controller, current=None, voice=None,
                                       guides=GuideStore(root / "guides.json"), programs=ProgramStore(root / "programs.json")))
-    stack.enter_context(patch.object(AimDKMap, "call", new=lambda _self, endpoint, params: robot.call(endpoint, params)))
+
+    def call(_self, endpoint, params):
+        # The simulated device answers in memory, but still passes the run log's request probe.
+        with runlog.http(f"/api/call {endpoint}"):
+            return robot.call(endpoint, params)
+
+    stack.enter_context(patch.object(AimDKMap, "call", new=call))
     stack.enter_context(patch.object(app.Device, "client", offline))
     stack.enter_context(patch.object(Navigation, "_client", offline))
     for module in ("guide", "app", "tour"):

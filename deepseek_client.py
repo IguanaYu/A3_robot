@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import httpx
 
+import runlog
+
 
 URL = "https://api.deepseek.com/chat/completions"
 MODELS_URL = "https://api.deepseek.com/models"
@@ -57,7 +59,8 @@ class DeepSeekClient:
         try:
             with httpx.Client(transport=self._transport, trust_env=False, follow_redirects=False,
                               timeout=httpx.Timeout(10, connect=3)) as client:
-                response = client.request(method, url, headers={"Authorization": f"Bearer {self._key}"}, **kwargs)
+                with runlog.http(f"DeepSeek {url.rsplit('/', 1)[-1]}"):
+                    response = client.request(method, url, headers={"Authorization": f"Bearer {self._key}"}, **kwargs)
         except httpx.TimeoutException:
             raise DeepSeekError("DeepSeek 响应超时") from None
         except (httpx.HTTPError, ValueError):

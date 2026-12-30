@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 
@@ -21,6 +21,7 @@ from guide import GuideRun, GuideStore, Plan, Point, Segment, resolve, resources
 from voice import VoiceSession, load_settings
 from tour import Program, ProgramStore, Station, TourController
 from screens import Binding, Catalog
+import runlog
 
 
 ROOT = Path(__file__).resolve().parent
@@ -36,12 +37,18 @@ voice: VoiceSession | None = None
 
 @asynccontextmanager
 async def lifespan(app):
+    # Only a real server start opens the workbench's own log; importing this module writes nothing.
+    if runlog.ensure(ROOT / "runlogs", mode="live"):
+        runlog.event("system", "服务启动", data={"mode": runlog.active().mode})
     yield
+    runlog.event("system", runlog.EV_SHUTDOWN)
     tour.shutdown()
     stop_voice()
     if current and current.status["active"]:
         current.stop.set()
         current.thread.join(timeout=20)
+    if runlog.active():
+        runlog.active().close()
 
 
 app = FastAPI(title="A3U 地图工作台", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -671,4 +678,41 @@ def control_tour(command: TourCommand):
         if tour.active:
             current = None
         return {"tour": tour.status(), "task": navigation.task}
+
+
+# Run log. Read-only views of the JSONL files the workbench appends to during a demo.
+
+def _runlog_directory(name):
+    log = runlog.active()
+    if log is None:
+        raise HTTPException(404, "运行日志未开启。")
+    if not runlog.valid_name(name) or not (log.directory / name).is_file():
+        raise HTTPException(404, "日志文件不存在。")
+    return log.directory
+
+
+@app.get("/api/runlog/files")
+def runlog_files():
+    log = runlog.active()
+    return {"mode": log.mode if log else None, "retention_days": runlog.RETENTION_DAYS, "slow_ms": runlog.SLOW_MS,
+            "files": runlog.files(log.directory) if log else []}
+
+
+@app.get("/api/runlog/events")
+def runlog_events(file: str, session: str | None = None, after: int = 0, limit: int = 3000):
+    return {"events": runlog.events(_runlog_directory(file), file, session or None, after, max(1, min(limit, 5000)))}
+
+
+@app.get("/api/runlog/summary")
+def runlog_summary(file: str, session: str | None = None):
+    return runlog.summary(_runlog_directory(file), file, session or None)
+
+
+@app.get("/api/runlog/download")
+def runlog_download(file: str, session: str | None = None):
+    rows = runlog.download(_runlog_directory(file), file, session or None)
+    stem = Path(file).stem + (f"_{session}" if session else "")
+    body = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    return Response(content=body.encode("utf-8"), media_type="application/x-ndjson",
+                    headers={"Content-Disposition": f'attachment; filename="{stem}.jsonl"'})
 

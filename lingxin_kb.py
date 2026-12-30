@@ -7,6 +7,8 @@ import time
 
 import httpx
 
+import runlog
+
 
 PATH = "/api/V1/open-portal/app/retriever/search/agent_kb"
 
@@ -68,7 +70,8 @@ class LingxinKnowledge:
         try:
             with httpx.Client(transport=self._transport, trust_env=False, follow_redirects=False,
                               timeout=httpx.Timeout(10, connect=3)) as client:
-                response = client.post(self._url, headers=headers, json=payload)
+                with runlog.http("灵心知识库检索"):
+                    response = client.post(self._url, headers=headers, json=payload)
         except httpx.TimeoutException:
             raise KnowledgeError("知识库响应超时") from None
         except (httpx.HTTPError, ValueError):

@@ -6,6 +6,7 @@ from deepseek_client import ChatFallback, DeepSeekError
 from lingxin_kb import KnowledgeError
 from navigation import NavigationError
 from tour_intent import Intent, classify, key, page_passage, passages
+import runlog
 
 
 class TourDialogue:
@@ -251,6 +252,13 @@ class TourDialogue:
         """Shared entry for an authorized SDK event or a local-only simulation.
         Never join the player or call an external model with dispatch held.
         """
+        with runlog.span("dialogue", runlog.DIALOGUE, heard=text[:60], source=source) as log:
+            return self._handle(text, session_id, log, abort=abort, chat=chat, knowledge=knowledge,
+                                knowledge_abort=knowledge_abort, interrupt=interrupt, send=send,
+                                available=available, source=source)
+
+    def _handle(self, text, session_id, log, *, abort=None, chat=None, knowledge=None, knowledge_abort=None,
+                interrupt=None, send=None, available=None, source="offline"):
         tour = self.tour
         abort = abort or Event()
         with tour.lock:
@@ -276,6 +284,8 @@ class TourDialogue:
                 intent = Intent("clarify", message=str(exc))
             action = intent.action
             detail.update(action=action, target=self.label(intent.ref), topic=self.label(self.topic))
+            log.update(action=action, target=self.label(intent.ref), point=live.station.point.name,
+                       part=None if live.cursor.part is None else live.cursor.part + 1)
             use_chat = chat is not None and action in {"question", "page_question"}
             use_knowledge = use_chat and knowledge is not None
             context = self._chat_context(live, source) if use_chat else None
@@ -322,6 +332,8 @@ class TourDialogue:
                         detail["delivery"] = "cancelled"
                 else:
                     detail["delivery"] = "simulated"
+            log.update(reply=str(reply)[:80], deepseek=detail["deepseek"], delivery=detail["delivery"],
+                       origin=detail["origin"], knowledge=detail.get("knowledge"))
             return dict(detail)
 
         if interrupt and not other:
