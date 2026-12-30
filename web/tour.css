@@ -13,6 +13,9 @@ h1 { font-size:22px; white-space:nowrap; }
 .tour-tabs { display:flex; justify-content:center; gap:clamp(12px,2vw,40px); }
 .tour-tabs button { color:var(--muted); border:none; background:none; font-weight:650; padding:12px 2px; white-space:nowrap; border-bottom:3px solid transparent; }
 .tour-tabs button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+/* The run log opens in its own tab, so it never interrupts the workbench's polling. */
+.tour-tabs .tour-link { align-self:center; color:var(--muted); font-size:13px; font-weight:650; text-decoration:none; padding:6px 10px; border:1px solid #cbd8ce; border-radius:8px; background:#fff; white-space:nowrap; }
+.tour-tabs .tour-link:hover { background:#eff6f0; color:var(--accent); }
 #tour-heading,.tour-row,#tour-transport,#tour-legend,.tour-progress .spread {
   display:flex; align-items:center; gap:10px; flex-wrap:wrap;
 }

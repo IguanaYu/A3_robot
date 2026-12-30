@@ -1,0 +1,84 @@
+<!doctype html>
+<!-- 运行日志：只读查看工作台在演示中记录的每一步与每次设备请求。不连接机器人，不改任何配置。 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>运行日志 · A3U 导览工作台</title>
+  <link rel="stylesheet" href="/web/style.css?v=6">
+  <link rel="stylesheet" href="/web/runlog.css?v=1">
+  <script src="/web/runlog.js?v=1" defer></script>
+</head>
+<body>
+  <div class="page log-page">
+    <header class="page-header">
+      <div class="brand">
+        <div class="monogram" aria-hidden="true">A3</div>
+        <div>
+          <p class="project">一楼展厅导览 / A3U 导览工作台</p>
+          <h1>运行日志</h1>
+        </div>
+      </div>
+      <div class="log-status">
+        <span id="log-mode" class="connection" data-state="other">连接中…</span>
+        <span id="log-live" class="log-muted"></span>
+        <label class="log-check"><input type="checkbox" id="log-auto" checked> 自动刷新</label>
+        <button class="button" id="log-copy" type="button" hidden>复制诊断摘要</button>
+        <a class="button" id="log-download" href="#" download hidden>下载本场日志</a>
+        <a class="button" href="/">返回工作台</a>
+      </div>
+    </header>
+    <p id="log-error" class="message error" role="alert" hidden></p>
+
+    <div class="log-layout">
+      <aside class="panel log-files" aria-labelledby="log-files-title">
+        <div class="panel-header">
+          <h2 id="log-files-title">日志文件</h2>
+          <span id="log-retention" class="count"></span>
+        </div>
+        <ul id="log-file-list" class="log-list"></ul>
+      </aside>
+
+      <main class="log-main">
+        <section id="log-overview" class="panel log-block" hidden aria-labelledby="log-session-title">
+          <div class="panel-header">
+            <h2 id="log-session-title">场次</h2>
+            <span id="log-outcome" class="connection"></span>
+          </div>
+          <dl class="log-facts" id="log-facts"></dl>
+        </section>
+
+        <section id="log-transitions" class="panel log-block" hidden aria-labelledby="log-transitions-title">
+          <div class="panel-header">
+            <h2 id="log-transitions-title">站间切换耗时</h2>
+            <p class="log-hint">每行从上一站最后一句话讲完，到下一站第一句开口。单位秒；黄色 ≥ 1 秒，红色 ≥ 3 秒，✗ 表示这一步报错或超时。点一行可在时间线中定位。</p>
+          </div>
+          <div class="log-scroll"><table class="log-table" id="transition-table"></table></div>
+        </section>
+
+        <section id="log-gaps" class="panel log-block" hidden aria-labelledby="log-gaps-title">
+          <div class="panel-header">
+            <h2 id="log-gaps-title">段间间隔</h2>
+            <p class="log-hint">同一站内，上一段讲完到下一段开口。</p>
+          </div>
+          <div class="log-scroll"><table class="log-table" id="gap-table"></table></div>
+        </section>
+
+        <section class="panel log-block" aria-labelledby="log-timeline-title">
+          <div class="panel-header">
+            <h2 id="log-timeline-title">时间线</h2>
+            <div class="log-filters" id="log-filters" role="group" aria-label="按类别筛选"></div>
+          </div>
+          <div class="log-toolbar">
+            <label class="log-check"><input type="checkbox" id="log-slow"> 只看慢的（≥ <span id="log-slow-ms">1000</span> 毫秒）</label>
+            <label class="log-check"><input type="checkbox" id="log-http"> 显示每次设备请求</label>
+            <span id="log-count" class="log-muted"></span>
+          </div>
+          <ol id="log-timeline" class="log-timeline"></ol>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
